@@ -6,13 +6,13 @@
 Each edge has `sourceIdentifier` and `targetIdentifier`, the identifiers of two nodes in `nodes`.
 
 - A trigger node is only ever a source.
-- A node, and each outlet of a CONDITION, DECISION or INPUT node, has at most one outgoing connection.
+- A node, and each outlet of a CONDITION, INPUT, or `boolean` or `choice` DECISION node, has at most one outgoing connection.
   Two steps that both follow one node run one after the other, chained, or in separate workflows.
-- An edge leaving a CONDITION, DECISION or INPUT node sets `sourceOutletIdentifier` to one of that node's outlet identifiers.
-  An edge can set `fallback: true` instead.
+- An edge leaving a CONDITION, INPUT, or `boolean` or `choice` DECISION node sets `sourceOutletIdentifier` to one of that node's outlet identifiers.
+  On a CONDITION or INPUT an edge can set `fallback: true` instead.
   On a CONDITION it is the path taken when no outlet matches.
   On an INPUT it is the "On timeout" path, taken when the node's `timeoutMinutes` (7 days by default) pass without a response; give an INPUT a `fallback` edge so a timeout follows it instead of failing the run.
-- Edges leaving any other node leave both fields out.
+- Edges leaving any other node, a `score` DECISION included, leave both fields out.
 - A node's branch of the run ends at that node when it is the source of no edge.
 
 ## `CONDITION`
@@ -87,9 +87,9 @@ Each question has a `type`, `instructions` (what to decide), and `criteria`:
 |---|---|---|
 | `boolean` | Optional `{ "true": "...", "false": "..." }` describing each answer. | `yes` and `no`; `yes` is taken when the probability of true is 0.5 or more. |
 | `choice` | Required. An object of two or more options, each key an option and each value when to choose it. | One per option key. |
-| `score` | Required. An array of two or more levels, lowest first. | None; later nodes read the score from `answers`. |
+| `score` | Required. An array of two or more levels, lowest first. | None; connect it with one plain edge, and later nodes read `.outputs["<node>"].answers.<answer name>.score`. |
 
 Edges leaving a `boolean` or `choice` DECISION set `sourceOutletIdentifier` to an outlet, the same way as a CONDITION, so connect every outlet.
 When no outlet can be selected, the node fails with "Failed to make decision".
 
-Output: `.outputs["<node>"].answers.<answer name>`, `.outputs["<node>"].selectedOutlet.identifier`, and `provider`, `model` and `usage`.
+Output: `.outputs["<node>"].answers.<answer name>`, `.outputs["<node>"].selectedOutlet.identifier` (not on `score`), and `provider`, `model` and `usage`.

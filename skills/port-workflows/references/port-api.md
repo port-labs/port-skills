@@ -58,4 +58,4 @@ The base URL is the API host of the organization's region, listed in Port's API 
 | Run | `POST /v1/workflows/<workflow identifier>/runs` |
 
 A `409` on create means the identifier is taken, so update it with `PUT`.
-A `422` usually means a connection names a node missing from `nodes`, or an edge leaving a CONDITION, DECISION or INPUT node lacks its `sourceOutletIdentifier`.
+A `422` usually means a connection names a node missing from `nodes`, or an edge leaving a CONDITION, INPUT, or `boolean` or `choice` DECISION node lacks its `sourceOutletIdentifier`.
