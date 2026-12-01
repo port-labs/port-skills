@@ -56,6 +56,7 @@ Anywhere else, save with `upsert_workflow`, or give the user the workflow JSON w
 
 - Permission `users` take emails, not user IDs, so a user ID there matches nobody.
 - An INPUT node without `responders` can't be answered, so give every INPUT node responders, for example the approver's email in `responders.users`.
+- Someone who is not among an INPUT node's `responders` gets **403** `not_a_responder`, not 404; the error does not list who may respond, and the run stays awaiting input until a responder answers—add them under `responders.users`, `responders.teams`, or `responders.roles`.
 - Organization secrets live under `.secrets`, plural, and JQ reads a hyphen in a bare field name as subtraction, so read a secret as `{{ .secrets["<name>"] }}`, since `.secret.<name>` or `.secrets.my-name` reads no secret.
 - Port's API host and app host differ by region, so Port API calls use `{{ .port.apiUrl }}` and links into Port use `{{ .port.appUrl }}` instead of a hard-coded host.
 - `/v1/entities/search` is unsupported, so search entities with `POST {{ .port.apiUrl }}/v1/blueprints/<blueprint>/entities/search`.
