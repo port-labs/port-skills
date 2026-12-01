@@ -60,6 +60,18 @@ Connect every outlet, and send a do-nothing outcome to a CONDITION node with an 
 | `teams` | `_team` entity identifiers, which can differ from team titles; confirm them with `list_entities` on `_team`. |
 | `usersQuery` | A query over `_user` entities, such as `$identifier` containing `@example.com`; the matching users' emails join `users`. |
 
+### Who may answer
+
+When a person submits a response to a waiting INPUT node, Port checks them against `responders` before the answer is applied, with the same rules as above: email match is case-insensitive, and any listed team or role that the caller holds is enough.
+
+| Outcome | Meaning |
+|---|---|
+| Allowed | The person is among `responders`, or `responders` is not yet resolved on the run; in the latter case the waiting form performs its own responder check. |
+| **403** `not_a_responder` | The person is not a responder. The message is `You can't answer this checkpoint: you aren't one of its responders` and does not name the checkpoint or list who may respond. The answer is not sent to the form and the node run stays **awaiting input**. |
+| **403** `responder_must_be_user` | Only a person may answer human input; an API caller marked as a machine cannot. |
+
+Grant access by adding the person's email under `responders.users`, their team under `responders.teams`, or their Port role under `responders.roles`, or by expanding `usersQuery`.
+
 Output:
 
 | Path | Meaning |
