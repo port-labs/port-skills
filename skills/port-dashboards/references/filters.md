@@ -4,6 +4,7 @@
 
 - [Page filters](#page-filters)
 - [Date range](#date-range)
+  - [Showing the date filter chip](#showing-the-date-filter-chip)
   - [Range types](#range-types)
   - [Which widgets use the range, and which date they filter by](#which-widgets-use-the-range-and-which-date-they-filter-by)
   - [Combining with other filters](#combining-with-other-filters)
@@ -32,6 +33,40 @@ calendar chip at the start of the filter bar, and it is stored on the page as
 `pageDateFilter` is `{ "range": <range> }`, with an optional `"exclude"` (see
 [Leaving out the current period](#leaving-out-the-current-period)). Leave it
 out when the user did not ask for a date range.
+
+### Showing the date filter chip
+
+Dashboard and entity pages also carry `displayPageDateFilter` (boolean). When
+it is `true` or omitted, viewers see the calendar chip at the start of the
+filter bar and can pick a page date range. When it is `false`, that chip is
+hidden and viewers cannot change a page date range from the UI.
+
+This field is not the same as `pageDateFilter`:
+
+| Goal | Field |
+| ---- | ----- |
+| Hide the date picker from the page | `displayPageDateFilter: false` |
+| Stop narrowing widgets by a page range (and clear the stored range) | `"pageDateFilter": null` |
+| Set or change the range (API or a prior UI choice) | `pageDateFilter: { "range": ... }` |
+
+In the Port UI, page create/edit shows a **Display date filter** switch on
+dashboard pages (and other page types that support the page date filter). Turn
+it off to hide the chip; Port asks for confirmation because viewers will no
+longer control the range from the page.
+
+With the API or MCP, pass `displayPageDateFilter` on the same body as
+`pageDateFilter`:
+
+```json
+{
+  "identifier": "incident_overview",
+  "displayPageDateFilter": false
+}
+```
+
+Omit the field on update to leave the current visibility unchanged. Read the
+page with `get_page` (or `GET /v1/pages/{identifier}`) before toggling it so
+you do not drop other fields.
 
 ### Range types
 
@@ -142,8 +177,8 @@ they still apply their own `dataset`.
 
 ### Entity pages
 
-Entity pages carry the same `pageDateFilter` field, but they are not
-dashboards. Use `update_entity_page` (see the `entity-page-helper` skill), not
-`upsert_dashboard_page`. An entity page is shared by every entity of its
-blueprint, so a date range set there applies to all of those entities. Tell
-the user this before setting it.
+Entity pages carry the same `pageDateFilter` and `displayPageDateFilter`
+fields, but they are not dashboards. Use `update_entity_page` (see the
+`entity-page-helper` skill), not `upsert_dashboard_page`. An entity page is
+shared by every entity of its blueprint, so a date range set there applies to
+all of those entities. Tell the user this before setting it.

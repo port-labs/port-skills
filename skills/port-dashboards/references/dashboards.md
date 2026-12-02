@@ -38,8 +38,9 @@ Every page (dashboard or otherwise) supports:
 | `after`          | string \| null         | Sibling identifier to position after. Omit entirely for private pages                                                       |
 | `layout`         | array of rows          | See [The 12-column layout grid](#the-12-column-layout-grid)                                                                 |
 | `widgets`        | array                  | The widget objects placed on the page                                                                                       |
-| `pageFilters`    | array                  | Optional. Page-level filters. Set it as described in Step 6 of the skill                                                    |
-| `pageDateFilter` | object \| null         | Optional. The page date range, `{ "range": ..., "exclude": ... }`. Set it as described in Step 6 of the skill               |
+| `pageFilters`           | array                  | Optional. Page-level filters. Set it as described in Step 6 of the skill                                                    |
+| `pageDateFilter`        | object \| null         | Optional. The page date range, `{ "range": ..., "exclude": ... }`. Set it as described in Step 6 of the skill               |
+| `displayPageDateFilter` | boolean                | Optional. Whether the date filter chip appears in the filter bar. Defaults to `true` when omitted. See [filters.md](filters.md#showing-the-date-filter-chip) |
 
 Before creating a page, check the existing sidebar structure so the new
 page lands in a sensible place:
