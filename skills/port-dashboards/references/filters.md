@@ -113,11 +113,12 @@ it, and their date is changed in the widget itself (`measureTimeBy`).
 
 Set `ignoreDashboardDateFilter: true` on a widget to exclude it from the page
 date range, for example an all-time total next to charts that follow the
-range. The flag is a boolean on the widget itself. Leaving it out, or setting
-it to `false`, keeps the widget filtered. It works on `table-entities-explorer`,
-`board`, `entities-pie-chart`, `bar-chart`, `entities-number-chart`,
-`line-chart`, and `multi-line-chart`. Other widgets are never filtered, so
-they do not need it.
+range. Only do this when the dashboard has a `pageDateFilter` and the user
+asks for that widget to be excluded. Never set it by default. The flag is a
+boolean on the widget itself. Leave the key out to keep the widget filtered,
+and do not send `false`. It is supported on `table-entities-explorer`, `board`,
+`entities-pie-chart`, `bar-chart`, `entities-number-chart`, `line-chart`, and
+`multi-line-chart`. Other widgets are never filtered, so they do not need it.
 
 ### Combining with other filters
 
