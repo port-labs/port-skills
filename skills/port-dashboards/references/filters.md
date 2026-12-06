@@ -116,8 +116,9 @@ date range, for example an all-time total next to charts that follow the
 range. Only do this when the dashboard has a `pageDateFilter` and the user
 asks for that widget to be excluded. Never set it by default. The flag is a
 boolean on the widget itself. Leave the key out to keep the widget filtered,
-and do not send `false`. Only widgets whose schema in `dashboards.md` lists the
-flag support it. Other widgets are never filtered, so they do not need it.
+and do not send `false`. It is supported on `table-entities-explorer`, `board`,
+`entities-pie-chart`, `bar-chart`, `entities-number-chart`, `line-chart`, and
+`multi-line-chart`. Other widgets are never filtered, so they do not need it.
 
 ### Combining with other filters
 

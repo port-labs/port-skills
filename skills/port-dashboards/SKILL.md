@@ -179,8 +179,8 @@ The essentials:
 - Set `ignoreDashboardDateFilter: true` only when you set `pageDateFilter` and
   the user wants a specific widget to stay out of it, such as an all-time total
   beside a filtered chart. Never set it by default, and never on a dashboard
-  without a `pageDateFilter`. Only add it to widgets whose schema in
-  `references/dashboards.md` lists it. Leave the key out otherwise, and do not
+  without a `pageDateFilter`. Only add it to the widget types
+  listed in `references/filters.md`. Leave the key out otherwise, and do not
   send `false`: the widget is then filtered.
 - Leave `pageDateFilter` out when the user did not ask for a date range.
 
