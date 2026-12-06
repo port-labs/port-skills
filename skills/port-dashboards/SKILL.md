@@ -4,19 +4,21 @@ description: >-
   Build and update Port dashboard pages: widgets (table, board, number chart,
   pie chart, bar chart, line charts, markdown, iframe, links, action card,
   action-runs table, entity details, AI agent), the 12-column row layout,
-  sidebar placement, private pages, page filters, and the page date range
-  (`pageDateFilter`). Covers dataset filter syntax so a widget shows the
-  entities you expect instead of an empty or wrong result. Use when asked to
-  "build a Port dashboard", "add a widget to a dashboard page", "show the last
-  30 days on this dashboard", "set a date range on a dashboard", "why is my
-  Port widget empty", or "make this dashboard page private". Not for catalog
+  sidebar placement, private pages,   page filters, the page date range (`pageDateFilter`), and whether viewers
+  see the date filter chip (`displayPageDateFilter`). Covers dataset filter
+  syntax so a widget shows the entities you expect instead of an empty or
+  wrong result. Use when asked to "build a Port dashboard", "add a widget to
+  a dashboard page", "show the last 30 days on this dashboard", "set a date
+  range on a dashboard", "hide the date filter on this dashboard", "remove the
+  date picker from the page", "why is my Port widget empty", or "make this
+  dashboard page private". Not for catalog
   pages (type `blueprint-entities`, use `catalog-page-helper`), entity pages
   (type `entity`, use `entity-page-helper`), or building a custom React
   plugin widget (use the nested `port-dashboard-plugins` skill).
 license: MIT
 compatibility: "Claude Code, Cursor, Codex CLI, GitHub Copilot"
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
   author: port-labs
   repository: https://github.com/port-labs/port-skills
   tags: port,dashboards,widgets,filters,reference
@@ -151,15 +153,23 @@ raw API envelope, if you are not using the MCP tools, is in
 
 ## Step 6 - Page filters and the date range
 
-Before you set or change `pageFilters` or `pageDateFilter`, read
+Before you set or change `pageFilters`, `pageDateFilter`, or
+`displayPageDateFilter`, read
 [references/filters.md](references/filters.md). It has the full list of date
-range types, which widgets the range applies to, and how to set, change, or
-clear it.
+range types, which widgets the range applies to, how to show or hide the date
+chip in the UI, and how to set, change, or clear the range.
 
 The essentials:
 
 - `pageFilters` replaces the whole list. Call `get_page` first, then send the
   full list back.
+- `displayPageDateFilter` is a boolean on dashboard and entity pages. It
+  defaults to `true` when omitted. Set it to `false` when the page should not
+  show the calendar chip in the filter bar (viewers cannot pick a page date
+  range from the UI). That is separate from `pageDateFilter`: hiding the chip
+  does not by itself define a range; clearing the range is `"pageDateFilter":
+  null`. Pass `displayPageDateFilter` on `upsert_dashboard_page`,
+  `update_entity_page`, or `PATCH /v1/pages/{identifier}`.
 - `pageDateFilter` is `{ "range": { ... }, "exclude": ... }`, where `exclude` is
   optional. Pass it to `upsert_dashboard_page`
   to set it, omit it to leave it unchanged, or pass `null` to clear it. To
@@ -183,6 +193,9 @@ The essentials:
   listed in `references/filters.md`. Leave the key out otherwise, and do not
   send `false`: the widget is then filtered.
 - Leave `pageDateFilter` out when the user did not ask for a date range.
+- Set `displayPageDateFilter: false` only when the user wants the date picker
+  gone from the page, not when they only want widgets to ignore the range
+  (use per-widget `ignoreDashboardDateFilter` for that).
 
 ## Step 7 - Private pages
 
@@ -225,3 +238,7 @@ skill's page-permissions reference. The full rules and an example are in
 - A date range set on a catalog page or entity page goes through a different
   tool. Entity pages use `update_entity_page` with `pageDateFilter`, and the
   range applies to every entity of that blueprint.
+- "Remove the date filter" can mean hide the chip (`displayPageDateFilter:
+  false`), clear the configured range (`pageDateFilter: null`), or keep one
+  widget off the range (`ignoreDashboardDateFilter`). Ask which they mean if
+  it is not obvious from context.
