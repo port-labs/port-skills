@@ -270,7 +270,11 @@ Single metric: a count, a single property's value, or an aggregation.
 Common fields: `title` (required), `blueprint` (required), `unit`
 (required: `none`, `$`, `€`, `£`, `%`, `custom`; `unitCustom` required when
 `unit` is `custom`), `unitAlignment`, `displayFormatting`
-(`none`/`round`/`custom`; `decimalPlaces` required when `custom`),
+(`none`/`round`/`custom`/`duration`; `decimalPlaces` required when `custom`;
+`durationSourceUnit` required when `duration`),
+`durationSourceUnit` (`milliseconds` | `seconds` | `minutes` | `hours` |
+`days`; only meaningful when `displayFormatting` is `duration` — the time unit
+the selected numeric property is stored in, not the unit shown on the chart),
 `conditionalFormatting` (array of `{ operator, value, message?,
 description?, color? }`), `chartType`, `ignoreDashboardDateFilter` (boolean:
 if true, the page date range does not filter the chart).
@@ -297,6 +301,26 @@ if true, the page date range does not filter the chart).
     "combinator": "and",
     "rules": [{ "property": "status", "operator": "=", "value": "open" }]
   }
+}
+```
+
+With `displayFormatting: "duration"`, set `durationSourceUnit` to match how
+the property value is stored (for example seconds in `lead_time_seconds`).
+Patch updates may set both fields together; validation rejects `duration`
+without `durationSourceUnit` or an unknown unit such as `weeks`.
+
+```json
+{
+  "id": "leadTimeNumber",
+  "type": "entities-number-chart",
+  "title": "Lead time",
+  "blueprint": "service",
+  "unit": "none",
+  "chartType": "displaySingleProperty",
+  "entity": "my_service",
+  "property": "lead_time_seconds",
+  "displayFormatting": "duration",
+  "durationSourceUnit": "seconds"
 }
 ```
 
