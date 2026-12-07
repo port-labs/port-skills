@@ -9,7 +9,8 @@ description: >-
   entities you expect instead of an empty or wrong result. Use when asked to
   "build a Port dashboard", "add a widget to a dashboard page", "show the last
   30 days on this dashboard", "set a date range on a dashboard", "why is my
-  Port widget empty", or "make this dashboard page private". Not for catalog
+  Port widget empty", "format a number chart as duration", or "make this
+  dashboard page private". Not for catalog
   pages (type `blueprint-entities`, use `catalog-page-helper`), entity pages
   (type `entity`, use `entity-page-helper`), or building a custom React
   plugin widget (use the nested `port-dashboard-plugins` skill).
@@ -211,6 +212,10 @@ skill's page-permissions reference. The full rules and an example are in
 - A number chart showing 0 or an error is usually missing a field its
   `chartType` needs, such as `func` or `averageOf` for `aggregateByProperty`.
   See [references/dashboards.md](references/dashboards.md#number-chart-entities-number-chart).
+- A number chart API error on `durationSourceUnit` means
+  `displayFormatting: "duration"` was set without a source unit, or the unit
+  is not one of `milliseconds`, `seconds`, `minutes`, `hours`, `days`. Match
+  `durationSourceUnit` to how the property value is stored.
 - A pie or bar chart `property` that is rejected needs the prefixed form
   (`property#`, `relation#`, `scorecard#`) or a meta field such as
   `$identifier`, `$title`, or `$team`. See
