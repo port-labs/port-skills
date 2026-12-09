@@ -211,6 +211,12 @@ skill's page-permissions reference. The full rules and an example are in
 - A number chart showing 0 or an error is usually missing a field its
   `chartType` needs, such as `func` or `averageOf` for `aggregateByProperty`.
   See [references/dashboards.md](references/dashboards.md#number-chart-entities-number-chart).
+- A duration KPI that shows a bare number plus `sec` or `min` should use
+  `displayFormatting: "duration"` with `durationSourceUnit` matching the
+  property (`seconds`, `minutes`, or `hours`) and `unit: "none"`, not
+  `unit: "custom"`. Chart the seconds property (for example `duration_seconds`),
+  not a minutes alias. See
+  [references/dashboards.md](references/dashboards.md#formatting-elapsed-time-displayformatting-duration).
 - A pie or bar chart `property` that is rejected needs the prefixed form
   (`property#`, `relation#`, `scorecard#`) or a meta field such as
   `$identifier`, `$title`, or `$team`. See

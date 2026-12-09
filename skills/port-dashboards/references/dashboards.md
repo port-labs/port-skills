@@ -270,10 +270,49 @@ Single metric: a count, a single property's value, or an aggregation.
 Common fields: `title` (required), `blueprint` (required), `unit`
 (required: `none`, `$`, `€`, `£`, `%`, `custom`; `unitCustom` required when
 `unit` is `custom`), `unitAlignment`, `displayFormatting`
-(`none`/`round`/`custom`; `decimalPlaces` required when `custom`),
+(`none`/`round`/`custom`/`duration`; `decimalPlaces` required when `custom`;
+`durationSourceUnit` required when `duration`),
 `conditionalFormatting` (array of `{ operator, value, message?,
 description?, color? }`), `chartType`, `ignoreDashboardDateFilter` (boolean:
 if true, the page date range does not filter the chart).
+
+#### Formatting elapsed time (`displayFormatting: "duration"`)
+
+Use duration display formatting when the underlying property stores a length
+of time as a number (for example `duration_seconds`, `lead_time_seconds`, or
+`work_seconds`). Port renders the value as a human-readable duration (such as
+`1h 23m`) instead of a raw integer plus a literal suffix.
+
+| Field                 | Type                                  | Required when `displayFormatting` is `duration` | Notes                                                                 |
+| --------------------- | ------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
+| `displayFormatting`   | `"duration"`                          | yes                                             | Prefer this over `unit: "custom"` with `unitCustom: "sec"` or `"min"` |
+| `durationSourceUnit`  | `"seconds"` \| `"minutes"` \| `"hours"` | yes                                           | Must match the unit the property value is stored in                   |
+| `unit`                | —                                     | yes                                             | Set to `"none"`; do not use `custom` for time lengths                 |
+
+Aggregations (`chartType` `aggregateByProperty` or `calculationBy:
+"property"`) should point at the seconds property (for example
+`duration_seconds`), not a separate minutes calculation property. Line charts
+that trend an average duration use the prefixed property path on the same
+field, for example `properties.duration_seconds`.
+
+```json
+{
+  "id": "workTime",
+  "type": "entities-number-chart",
+  "title": "Work time",
+  "blueprint": "_factory_stage_run",
+  "unit": "none",
+  "displayFormatting": "duration",
+  "durationSourceUnit": "seconds",
+  "chartType": "displaySingleProperty",
+  "entity": "<stage-run-identifier>",
+  "property": "work_seconds"
+}
+```
+
+For a single entity's duration (`chartType: "displaySingleProperty"`), set
+`displayFormatting` and `durationSourceUnit` the same way; only `entity` and
+`property` are added.
 
 `chartType` selects which extra fields are required:
 
