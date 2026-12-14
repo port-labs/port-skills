@@ -147,10 +147,9 @@ Plan internally using the selected kinds, use case, and personalization answers 
 Validate before saving:
 
 1. Call `get_integration_kinds_with_examples` for every kind in the mapping.
-2. **If any mapped kind has no examples** (common on a fresh install before the first sync completes), load this skill's per-integration reference examples instead:
-   1. Call `load_skill({ name: "port-install-integration" })` if your MCP client supports reloading a skill by resource.
-   2. Find [references/examples/<integration-type-identifier>.md](references/examples/) matching the integration you're installing (e.g. `references/examples/github-ocean.md`, `references/examples/jira.md`) — one file per integration, loaded only for the one you need.
-   3. Use the examples in that file for the mapped kinds you need to test.
+2. **If any mapped kind has no examples** (common on a fresh install before the first sync completes), use this skill's per-integration reference examples instead:
+   1. Read the file in [references/examples/<integration-type-identifier>.md](references/examples/) that matches the integration you're installing (e.g. `references/examples/github-ocean.md`, `references/examples/jira.md`) — one file per integration, read only for the one you need.
+   2. Use the examples in that file for the mapped kinds you need to test.
 3. **If the skill references have no examples for the required kinds**, call `search_port_knowledge_sources` to find example data structures from Port docs and construct representative examples.
 4. Call `test_integration_mapping` with the proposed config and representative examples for **each** mapped kind.
 5. If tests fail:
@@ -204,7 +203,6 @@ If entities are empty after a successful sync:
 | `list_integrations` | Check install status, fetch current mapping |
 | `get_integration_port_app_config_schema` | Authoritative list of supported kinds and per-kind selector fields |
 | `get_integration_kinds_with_examples` | Raw data examples for mapping and testing |
-| `load_skill` | Reload this skill's per-integration reference examples when live examples are empty |
 | `list_blueprints` | Current data model |
 | `upsert_blueprint` | Create or extend blueprints |
 | `test_integration_mapping` | Validate mapping before saving |
