@@ -160,6 +160,10 @@ The essentials:
 
 - `pageFilters` replaces the whole list. Call `get_page` first, then send the
   full list back.
+- A filter that covers several properties or blueprints is stored as several
+  entries (`<id>#0`, `<id>#1`, one per blueprint). Keep them together when you
+  edit, as described in
+  [references/filters.md](references/filters.md#one-filter-on-several-properties-or-blueprints).
 - `pageDateFilter` is `{ "range": { ... }, "exclude": ... }`, where `exclude` is
   optional. Pass it to `upsert_dashboard_page`
   to set it, omit it to leave it unchanged, or pass `null` to clear it. To
