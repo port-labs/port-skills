@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Page filters](#page-filters)
+  - [One filter on several properties or blueprints](#one-filter-on-several-properties-or-blueprints)
 - [Date range](#date-range)
   - [Range types](#range-types)
   - [Which widgets use the range, and which date they filter by](#which-widgets-use-the-range-and-which-date-they-filter-by)
@@ -21,6 +22,54 @@ definition.
 (`get_page`, or `GET /v1/pages/{identifier}`), change the list you got back,
 and send all of it. To change filters without touching widgets, send only
 the page `identifier` and `pageFilters`.
+
+### One filter on several properties or blueprints
+
+In the Port UI, one dashboard filter can cover several properties, from one
+blueprint or several. It shows as one chip, but `pageFilters` stores it as
+separate entries:
+
+- One entry per blueprint, each with `query.blueprint` set.
+- Identifiers that share a prefix and end in `#0`, `#1`, and so on, for
+  example `criticality#0` and `criticality#1`.
+- The same operator and value in every entry.
+- Several properties of the same blueprint go in one entry, as several
+  `rules`, with `combinator` set to `or`: an entity matches when any of
+  them matches. Use `and` only for separate filters, not for this.
+
+```json
+[
+  {
+    "identifier": "criticality#0",
+    "title": "Criticality",
+    "query": {
+      "combinator": "and",
+      "blueprint": "service",
+      "rules": [{ "property": "criticality", "operator": "=", "value": "High" }]
+    }
+  },
+  {
+    "identifier": "criticality#1",
+    "title": "Criticality",
+    "query": {
+      "combinator": "and",
+      "blueprint": "cluster",
+      "rules": [{ "property": "tier", "operator": "=", "value": "High" }]
+    }
+  }
+]
+```
+
+Rules for creating or editing them:
+
+- Only combine properties of the same type. A calculation or aggregation
+  property counts as the type of its result.
+- Do not combine `Basic properties` (such as `$title` or `$team`) or
+  `Related to` filters with other properties in one filter.
+- When you change or delete one of these filters, change all of its entries
+  and keep their identifiers and the shared prefix. Changing only one entry
+  breaks the group, and the UI then shows separate chips.
+- Do not reuse an identifier prefix for a different filter.
 
 ## Date range
 
