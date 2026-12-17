@@ -1,14 +1,14 @@
 ---
 name: port-factory-lines
-description: "Configure and operate Port software factory lines: line and stage spend limits (`line_monthly_spend_limit_usd`, `work_item_spend_limit_usd`, `spend_limit_usd`), limit mode `hold_new`, how queued work waits on line owners when a limit is reached, and reading `spendLimit` from the factory API or MCP. Use when asked to 'set a factory line spend limit', 'cap agent spend on a factory line', 'why is my work item waiting on a spend limit', 'raise the monthly budget on a factory line', 'spend_limits_do_not_nest', or 'spend_limit_reached on retry'. Building Port node workflows belongs to port-workflows; general blueprint modeling belongs to port-blueprints."
+description: "Set and operate spend limits on Port software factory lines: `line_monthly_spend_limit_usd`, `work_item_spend_limit_usd`, stage `spend_limit_usd`, limit mode `hold_new`, and work items that wait because a limit was reached. Use when asked to 'set a factory line spend limit', 'cap agent spend on a factory line', 'why is my work item waiting on a spend limit', 'raise the monthly budget on a factory line', 'spend_limits_do_not_nest', or 'spend_limit_reached on retry'. Building Port node workflows belongs to port-workflows; general blueprint modeling belongs to port-blueprints."
 license: MIT
 compatibility: "Claude Code, Cursor, Codex CLI, GitHub Copilot"
 allowed-tools:
   - get_factory_line
   - upsert_factory_line
   - upsert_factory_stage
-  - get_factory_work_item
-  - retry_factory_work_item
+  - get_work_item
+  - retry_work_item
 metadata:
   version: "1.0.0"
   author: port-labs
@@ -19,61 +19,37 @@ metadata:
 
 # Factory line spend limits
 
-Factory lines can cap agent spend at three levels (line month, work item
-lifetime, and per stage). When a cap is reached in `hold_new` mode, running
-tries finish but no new paid try starts; the work item queues in its stage and
-waits on the line owners (their Port inbox and “waiting on me”) until you
-raise or remove the limit, or until a line monthly cap renews with the UTC
-month.
-
-This skill is about those limits and how to change them safely. It does not
-design full lines, stages, or checkpoints end to end.
+A factory line can cap paid work per UTC month, per work item and per stage.
+When a cap is reached, running tries finish, no new paid try starts, and the
+work item waits, queued, on its owners until the limit is raised or removed,
+or the month renews.
 
 ## Prerequisites
 
-- Go over the `port-getting-started` skill if Port's MCP server is not
-  connected yet.
-- The org must have the software factory enabled.
-- If Port's MCP server is connected, prefer `upsert_factory_line`,
-  `upsert_factory_stage`, `get_factory_line`, and `get_factory_work_item`
-  over `upsert_entity` on `_factory_line` or `_factory_stage` (those
-  properties are factory-owned). Search `search_port_knowledge_sources` for
-  anything this skill does not cover.
+- Port's MCP server is connected (see `port-getting-started`) and the org has
+  the software factory enabled.
+- Use `upsert_factory_line` and `upsert_factory_stage`, not `upsert_entity`:
+  line and stage properties are factory-owned.
 
 ## How to work with spend limits
 
-1. **Choose limits and check they nest.** Pick line monthly, work item, and/or
-   per-stage caps so tighter limits never exceed wider ones. See
+1. **Check that the limits nest.** See
    [references/spend-limits.md](references/spend-limits.md#nesting-rules).
-2. **Set or change limits on the line and stages.** Send whole USD (at least
-   1), use `null` to clear a limit, and keep the line `active` when you want
-   queued work to restart after a raise. See
+2. **Set or change them.** Whole USD, at least 1; `null` removes a limit. See
    [references/spend-limits.md](references/spend-limits.md#set-and-update-limits).
-3. **Read spend status before you change a cap.** Use `get_factory_line`
-   (`spendLimit` for the current UTC month) and `get_factory_work_item`
-   (`spendLimit` for the next paid try). See
+3. **Read the spend first.** `get_factory_line` and `get_work_item` return
+   `spendLimit`. See
    [references/spend-limits.md](references/spend-limits.md#read-spend-status).
-4. **Unstick work held by a limit.** Raise or remove the blocking limit, resume
-   a paused line if needed, or wait for a new calendar month when only the
-   line monthly cap is reached. See
+4. **Unstick held work.** Raise or remove the reached limit, resume a paused
+   line, or for the line monthly limit wait for the next UTC month. See
    [references/spend-limits.md](references/spend-limits.md#when-work-waits-and-how-it-starts-again).
 
 ## Common pitfalls
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `spend_limits_do_not_nest` (422) | Work item limit above line monthly, or stage limits sum above the parent cap | Lower the inner limit or raise the outer one so nesting rules pass |
-| `bad_request` (422) on limit fields | Limit not a positive integer USD, unknown `limit_mode`, or wrong field name | Use `line_monthly_spend_limit_usd`, `work_item_spend_limit_usd`, `spend_limit_usd`, `limit_mode: "hold_new"`; send `null` to clear |
-| `spend_limit_reached` on retry | A scope is still at its cap | Raise or remove that limit, or wait for the UTC month to roll over if it is the line monthly cap |
-| Work item `queued` with owners in `waitingOnUsers` but no new try | `hold_new` at a paid executor | Expected until the limit is cleared; human take-over and human stages still run |
-| `spendLimit` is null on GET | Line sets no limits, or no paid try is next (human/`none`, done item, paused line) | Set a limit first; check executor on the pending stage |
-| Line workflow runs denied while line is active | Line monthly spend limit reached | Raise monthly cap or wait for month rollover; gate checks only the line monthly limit |
-| `upsert_entity` on `_factory_line` fails | Spend settings are factory-owned | Use `upsert_factory_line` / factory API `PUT /v1/factory/lines/:id` |
-
-## Quick reference
-
-- Limits: line month (UTC, resets each month), work item lifetime, stage lifetime per item.
-- Mode: `hold_new` only — finish running paid tries, queue new paid tries.
-- Paid executors: managed agents, `custom_workflow`, `sandbox_agent`; not `human` or `none`.
-- API write: snake_case; read: camelCase. Line GET adds `spendLimit`; work item GET adds `spendLimit`.
-- Raise limits on an active line to trigger `start-queued` for waiting items.
+| `spend_limits_do_not_nest` (422) | A narrower limit exceeds a wider one | Lower the narrower limit or raise the wider one |
+| Tool input error (MCP) or `bad_request` 422 (REST) on a limit | Not a whole number ≥ 1, or `limit_mode` other than `hold_new` | Send whole USD, `null` to remove |
+| `spend_limit_reached` (409) on retry | A limit is still reached | Raise or remove it, retry with `do_it_myself`, or for the line monthly limit wait for the next UTC month |
+| Item `queued` and waiting on people, no new try | A limit is reached before a paid try | Expected; human stages and take-overs still run |
+| Line workflow triggered runs denied on an active line | Line monthly limit reached | Raise it or wait for the next UTC month |
