@@ -27,7 +27,9 @@ on its owners until the limit is raised or the month renews.
 
 - Port's MCP server is connected (see `port-getting-started`) and the org has
   the software factory enabled.
-- Set limits with `upsert_factory_line` and `upsert_factory_stage`.
+- When Port's MCP server is connected, set limits directly with
+  `upsert_factory_line` and `upsert_factory_stage`. Use
+  `search_port_knowledge_sources` for anything this skill doesn't cover.
 
 ## How to work with spend limits
 
