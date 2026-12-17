@@ -23,6 +23,10 @@ A line or stage that breaks these gets `422 spend_limits_do_not_nest`.
 - **Stage:** `spend_limit_usd` on the stage. Read the stage with
   `get_factory_line` and send it whole with the change.
 
+Without MCP, use the factory API: `PUT /v1/factory/lines/{line_identifier}`
+for the line and `PUT /v1/factory/lines/{line_identifier}/stages/{stage_identifier}`
+for a stage.
+
 ## Read spend
 
 - `get_factory_line` → `spendLimit`: `spentThisMonthUsd`,
@@ -30,6 +34,9 @@ A line or stage that breaks these gets `422 spend_limits_do_not_nest`.
   monthly limit.
 - `get_work_item` → `spendLimit`: the limit that decides the next paid try,
   with `scope`, `spentUsd`, `limitUsd`, `remainingUsd` and `status`.
+
+Without MCP: `GET /v1/factory/lines/{line_identifier}` and
+`GET /v1/factory/work-items/{work_item_identifier}`.
 
 ## When a limit is reached
 

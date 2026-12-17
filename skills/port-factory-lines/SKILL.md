@@ -19,17 +19,18 @@ metadata:
 
 # Factory line spend limits
 
-A factory line can cap paid work per UTC month, per work item and per stage.
-When a limit is reached, running tries finish and the work item waits, queued,
-on its owners until the limit is raised or the month renews.
+Set spend limits on a factory line and its stages, read the spend, and start
+held work again. Building lines and stages belongs to the factory docs.
 
 ## Prerequisites
 
-- Port's MCP server is connected (see `port-getting-started`) and the org has
-  the software factory enabled.
-- When Port's MCP server is connected, set limits directly with
-  `upsert_factory_line` and `upsert_factory_stage`. Use
-  `search_port_knowledge_sources` for anything this skill doesn't cover.
+- Go over the `port-getting-started` skill first if this is your first time
+  working with Port. The org has the software factory enabled.
+- If Port's MCP server is connected, this skill can set limits directly with
+  `upsert_factory_line` and `upsert_factory_stage`, and read them with
+  `get_factory_line` and `get_work_item`. Without it, use the factory API (see
+  the reference). Search `search_port_knowledge_sources` for anything this
+  skill doesn't cover.
 
 ## How to work with spend limits
 
