@@ -19,6 +19,7 @@ Every one takes `org` and `repo` (required) unless the row says otherwise; `prNu
 | `create_issue` | `title` (required), `body`, `labels`, `assignees`, `milestone` |
 | `edit_issue` | `issueNumber` (required), `title`, `body`, `labels`, `assignees`, `milestone` |
 | `close_issue` | `issueNumber` (required), `stateReason` (`completed`, the default, `not_planned` or `duplicate`), `duplicateIssueId` (required when `stateReason` is `duplicate`) |
+| `create_repository` | `org` and `name` (required); leaves out `repo`. `visibility` (`public` or `private`, default `private`), `description`, `autoInit` (create an initial commit with an empty README) |
 | `create_pull_request` | `title`, `head` and `base` (required), `body`, `draft` |
 | `update_pull_request` | `prNumber` (required), `title`, `body`, `base` |
 | `close_pull_request` | `prNumber` (required) |
