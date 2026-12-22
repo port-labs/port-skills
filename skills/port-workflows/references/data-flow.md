@@ -30,6 +30,29 @@ The output of each node type is listed with the node in [triggers.md](triggers.m
 `.secrets["<name>"]` reads an organization secret, for example `{{ .secrets["api-token"] }}`.
 Credentials, tokens and URLs that act as credentials go in secrets instead of in the workflow, since the workflow is visible to anyone who can view it.
 
+A node **references secrets** when any `{{ ... }}` template in its `config` reads `.secrets`, or when a `CONDITION` node's outlet `expression` reads `.secrets`.
+Outlet expressions are raw JQ, not wrapped in `{{ }}`, but they still count.
+
+### Who may add or change secret-referencing nodes
+
+Anyone who can edit a workflow could otherwise point a `WEBHOOK` at an arbitrary URL and exfiltrate org secrets in headers or the body.
+Port therefore limits **creating, updating, and test-running** workflows:
+
+| Actor | Secret-referencing nodes |
+|---|---|
+| **Admin** or **machine** token | May add, change, or remove nodes that reference secrets. |
+| **Member** with workflow write access | May **not** add a new node that references secrets. May **not** change any part of an existing secret-referencing node (type, URL, headers, body, templates, CONDITION outlets, and the rest of `config`). May still save or **test** the workflow when every secret-referencing node is **unchanged** from the latest saved version, and may edit nodes that do not reference secrets. |
+
+On **create**, there is no saved version yet, so a member cannot save a workflow that contains any secret-referencing node; an admin (or machine) must create it or add the secret nodes later.
+
+A **test run** uses the unsaved graph in the editor, so it runs the same checks as save: a member's test run is rejected when the draft changes a secret-referencing node or adds a new one.
+
+Cosmetic edits that do not touch secret-bearing config are fine.
+Renaming a node changes its `identifier`; if the saved node referenced secrets, treat a rename like any other config change and have an admin do it, or keep the identifier unchanged.
+
+Integration action nodes sometimes get a default `installationId` on save that is not present in the editor JSON.
+That default alone does not count as a change when comparing draft to saved.
+
 ## Run context
 
 Available in every node:

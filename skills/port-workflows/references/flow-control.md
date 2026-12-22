@@ -21,7 +21,7 @@ Branches on JQ expressions.
 
 | Config field | Meaning |
 |---|---|
-| `outlets` | An array of outlets, evaluated in order. Each has an `identifier`, a `title`, and an `expression` evaluated against the run context, such as `.outputs.trigger.environment == "production"`. Optional `statusLabel` and `workflowStatusLabel` tag the node run and the workflow run when that outlet is taken. |
+| `outlets` | An array of outlets, evaluated in order. Each has an `identifier`, a `title`, and an `expression` evaluated against the run context, such as `.outputs.trigger.environment == "production"`. Optional `statusLabel` and `workflowStatusLabel` tag the node run and the workflow run when that outlet is taken. An expression can read `.secrets["<name>"]`; that makes the CONDITION node subject to the admin-only edit rules in [data-flow.md](data-flow.md#who-may-add-or-change-secret-referencing-nodes). |
 
 The first outlet whose expression is true is taken.
 When none is true, the `fallback` edge runs if there is one, and the branch ends there if there is none.
