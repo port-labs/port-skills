@@ -22,9 +22,7 @@ sync troubleshooting. Load [`port-integrations`](../SKILL.md) for mapping and
 sync issues.
 
 Requires Port's [MCP server](https://docs.port.io/agent-management/port-mcp-server/overview)
-connected. Load this skill with
-`load_skill({ name: "port-integration-test-connection" })` before calling the
-tools below.
+connected for the tools below.
 
 ## When to use
 
