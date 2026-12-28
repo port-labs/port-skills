@@ -1,8 +1,8 @@
-// Turns Port's answers into what the panel shows. It only reads, and knows nothing about Claude Code: `call` is one Port tool call.
-import type { Data, Detail, Gate, Item, Line, Part, Region, Scope } from '../types'
-import { STATE, chop, clean, cut, human, team, who } from './kit'
+// Turns Port's answers into what the panel shows. It only reads (send.ts is the one file that changes something), and knows nothing about Claude Code: `call` is one Port tool call.
+import type { Data, Detail, Gate, Item, Line, Part, Question, Region, Scope } from '../types'
+import { STATE, chop, clean, cut, hash, human, team, who } from './kit'
 
-// The panel is read-only because nothing outside this list is ever called.
+// Loading and looking never change anything, because nothing outside this list is called for them.
 export const READS: ReadonlySet<string> = new Set(['describe_user_details', 'list_entities', 'get_work_item', 'simulate_blueprint_permissions'])
 export type Call = (tool: string, args: Record<string, unknown>) => Promise<any>
 export const onlyReads = (call: Call): Call => async (tool, args) => { if (!READS.has(tool)) throw new Error(`${tool} is not a read`); return call(tool, args) }
@@ -50,7 +50,7 @@ const inState = (value: string[], ...more: unknown[]) => ({ combinator: 'and', r
 // Port allows no spaces and no control characters in an identifier. One that has them could break the drawing, so it is left out, and so is a name that every object has, such as constructor.
 const sound = (id: unknown) => typeof id === 'string' && !!id && !(id in {}) && !/[\s\p{C}]/u.test(id)
 const list = async (call: Call, blueprint: string, limit: number, include: string[], states?: string[], ...more: unknown[]) => { const r = await call('list_entities', { blueprintIdentifier: `_factory_${blueprint}`, limit, include, ...(states ? { query: inState(states, ...more) } : {}) }); return { ...r, entities: r.entities.filter((x: any) => sound(x.identifier)) } }
-const FIELDS = ['$identifier', '$title', '$createdAt', '$updatedAt', 'state', 'stage', 'latest_stage_run', 'line_identifier', 'waiting_on_user_ids', 'waiting_on_team_ids', 'waiting_since', 'assignee_id', 'requested_by_id', 'progress', 'outcome_reason', 'cost_usd']
+const FIELDS = ['$identifier', '$title', '$createdAt', '$updatedAt', 'state', 'stage', 'latest_stage_run', 'factory_line', 'waiting_on_user_ids', 'waiting_on_team_ids', 'waiting_since', 'assignee_id', 'requested_by_id', 'progress', 'outcome_reason', 'cost_usd']
 const LIVE = ['queued', 'running', 'awaiting_input', 'failed']
 
 type Me = { email: string; teams: string[]; roles: string[] | null; org: string; orgId: string }
@@ -77,7 +77,7 @@ function toItem(x: any, me: Me, key: string, roles: RoleCache, tries: Map<string
   const at = x.relations?.stage, stage = String(at?.identifier ?? '').split('.').pop() ?? '', is = (u: unknown) => same(u, me.email)
   // A stage that no one works on only waits for its checks, whatever Port calls it.
   const state = q.state === 'awaiting_input' ? (named ? 'ask' : 'waiting') : q.state === 'running' && t?.executor === 'none' ? 'waiting' : Object.hasOwn(STATE, String(q.state)) ? q.state : 'waiting'
-  const i: Item = { id: x.identifier, ver: `${q.state}/${stage}/${run}`, title: title(x.title, x.identifier, 200), line: q.line_identifier ?? '', stage, stageTitle: stage ? title(at?.title, stage, 80) : '', state, users: users.map(name), teams: teams.map(name), roles: [], owner: name(q.assignee_id), by: name(q.requested_by_id),
+  const i: Item = { id: x.identifier, ver: `${q.state}/${stage}/${run}`, title: title(x.title, x.identifier, 200), line: x.relations?.factory_line?.identifier ?? '', stage, stageTitle: stage ? title(at?.title, stage, 80) : '', state, users: users.map(name), teams: teams.map(name), roles: [], owner: name(q.assignee_id), by: name(q.requested_by_id),
     since: q.waiting_since ?? t?.started_at ?? (q.state === 'queued' ? x.createdAt : x.updatedAt) ?? '', updated: x.updatedAt ?? '', exec: t?.executor ?? '',
     progress: q.state === 'queued' || q.state === 'failed' ? '' : human(tidy(q.progress, 200)), reason: q.state === 'failed' ? tidy(q.outcome_reason, 200) : '', cost: q.cost_usd ?? 0,
     forMe: users.some(is) || (q.state === 'failed' && is(q.assignee_id)), forTeam: teams.some(t => me.teams.includes(t)), active: is(q.assignee_id) || is(q.requested_by_id) }
@@ -102,7 +102,7 @@ export async function loadAll(call: Call, on: Scope, now: number, roles: RoleCac
     list(call, 'line', 200, ['$identifier', '$title', 'status', 'status_reason', 'stage_order', 'max_running', 'line_monthly_spend_limit_usd']),
     list(call, 'stage', 1000, ['$identifier', '$title', 'checkpoints']),
     list(call, 'stage_run', 1000, ['$identifier', 'started_at', 'executor'], ['running', 'awaiting_input']),
-    list(call, 'work_item', 1000, ['$identifier', 'line_identifier', 'cost_usd'], ['done']),
+    list(call, 'work_item', 1000, ['$identifier', 'factory_line', 'cost_usd'], ['done']),
   ])
   const bad = parts.map(p => (p.status === 'rejected' ? problem(p.reason) : '')), gate = (kind: Gate['kind']) => ({ gate: { kind, region: on.region, server: on.server, org: me.org, me: me.email } as Gate })
   if (bad[0] === 'off' || bad[1] === 'off') return gate('off')
@@ -116,7 +116,7 @@ export async function loadAll(call: Call, on: Scope, now: number, roles: RoleCac
   const stageAt = new Map<string, any>(stages.entities.map((x: any) => [x.identifier, x])), tries = new Map<string, any>(runs.entities.map((x: any) => [x.identifier, x.properties ?? {}]))
   const every: Item[] = items.entities.map((x: any) => toItem(x, me, key, roles, tries))
   const all: Line[] = lines.entities.map((x: any): Line => {
-    const q = x.properties ?? {}, mine = every.filter(i => i.line === x.identifier), f = done.entities.filter((y: any) => y.properties?.line_identifier === x.identifier)
+    const q = x.properties ?? {}, mine = every.filter(i => i.line === x.identifier), f = done.entities.filter((y: any) => y.relations?.factory_line?.identifier === x.identifier)
     return { id: x.identifier, title: title(x.title, x.identifier, 80), status: q.status ?? 'active', why: tidy(q.status_reason, 200), max: q.max_running ?? 10 /* Port's documented default */, cap: q.line_monthly_spend_limit_usd ?? 0,
       stages: (q.stage_order ?? []).filter(sound).map((k: string) => { const st = stageAt.get(`${x.identifier}.${k}`), cps: any[] = st?.properties?.checkpoints ?? [], gate = cps.find(c => c.type === 'condition' && c.on === 'input')?.reject_to, ruled = cps.filter(c => c.when).map(c => String(c.identifier)); return { id: k, title: title(st?.title, k.replace(/_/g, ' '), 80), ...(gate ? { else: String(gate) } : {}), ...(ruled.length ? { ruled } : {}) } }),
       held: mine.filter(i => i.state !== 'queued').length, queued: mine.filter(i => i.state === 'queued').length, stuck: mine.filter(i => i.state === 'failed').length, done: f.length, doneCost: f.reduce((n: number, y: any) => n + (y.properties?.cost_usd ?? 0), 0), away: {} }
@@ -156,6 +156,25 @@ function outcome(d: Data, i: Item, j: any, p: any): { yes: string; no: string } 
   const back = me?.rejectTo ?? me?.reject_to
   return { yes, no: back === 'cancel' ? 'The work item is cancelled.' : `Goes back to “${stageName(back ?? i.stage)}”, with your note.` }
 }
+// What a person is shown to decide on, as Port sent it. The same mark twice means the same text and the same form.
+export const mark = (p: any) => { const t = JSON.stringify([p?.kind, p?.title, p?.review, p?.reviewMessage, p?.questions, p?.schema]); return `${hash(t)}.${hash([...t].reverse().join(''))}.${t.length}` }
+// A form that asks for more than this panel knows is only answered in Port.
+const extra = (p: any) => Object.entries(p?.schema?.properties ?? {}).some(([k, q]: [string, any]) => !q?.readOnly && !/^(notes|(Question|Choice|Other) [1-6])$/.test(k))
+// The questions as Port's own form has them. null when one of them can't be answered here: then the person answers all of them in Port.
+export function form(p: any): Question[] | null {
+  const qs: any[] = Array.isArray(p?.questions) ? p.questions : [], has = p?.schema?.properties ?? {}
+  if (p?.kind !== 'question' || !qs.length || qs.length > 6 || extra(p)) return null
+  const out = qs.map((q, i): Question | null => {
+    const n = i + 1, ask = plain(q?.question).trim(), all = has[`Choice ${n}`]?.enum
+    if (!ask || ask.length > 4000) return null
+    if (!q.options?.length) return has[`Question ${n}`] ? { n, ask, options: [] } : null
+    if (!Array.isArray(all) || !all.includes('Other') || !has[`Other ${n}`] || all.length > 21 || all.some((o: unknown) => typeof o !== 'string' || !o || o.length > 300 || plain(o) !== o || o.includes('\n'))) return null
+    const looks = all.map((o: string) => o.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}\p{S}]/gu, ''))
+    if (new Set([...looks, 'somethingelse']).size !== looks.length + 1) return null // two that look the same, or like the panel's own
+    return { n, ask, options: all.filter((o: string) => o !== 'Other') }
+  })
+  return out.every(Boolean) ? (out as Question[]) : null
+}
 const asked = (q: unknown): string => Array.isArray(q) ? q.map((x, n) => (typeof x === 'string' ? `${n + 1}. ${x}` : `${n + 1}. ${x?.question ?? ''}${x?.options?.length ? `\n   Choices: ${x.options.join(' | ')}` : ''}${x?.recommended ? `\n   Recommended: ${x.recommended}` : ''}`)).join('\n') : String(q ?? '')
 const label = (key: string) => { const t = tidy(key, 40).replace(/[_-]+/g, ' ').trim(); return t ? t[0]!.toUpperCase() + t.slice(1) : 'Result' }
 const PULL = /\/(?:pull|pulls|pull-requests|pullrequest|merge_requests)\/\d+/
@@ -164,28 +183,30 @@ export async function readItem(call: Call, d: Data, i: Item): Promise<Detail> {
   const [j, perm] = await Promise.all([call('get_work_item', { work_item: i.id }), call('simulate_blueprint_permissions', { userIdentifier: d.me, operation: 'update', blueprintIdentifier: '_factory_work_item', entityIdentifier: i.id }).catch(() => null)])
   const w = j.workItem ?? {}, shown: any[] = (j.artifacts ?? []).filter((a: any) => a.exposure !== 'internal' && a.value !== null && a.value !== undefined && a.value !== ''), links = shown.filter(a => url(a.value)), all: any[] = (j.stageRuns ?? []).filter((q: any) => !q.stage || sound(q.stage)), last = all[all.length - 1], p = j.pendingInput, r = p?.responders ?? {}
   const pull = links.find(a => PULL.test(a.value)) ?? links.find(a => /pr_url|pull_request|merge_request/i.test(a.key)), other = links.find(a => a !== pull && url(a.value) !== url(pull?.value)), review = whole(p?.review, 20000)
+  // Port cuts a long form at its end without saying so. What it should hold, and does not, counts as not shown.
+  const lost = extra(p) || (p?.reviewArtifacts ?? []).some((r: any) => { const a = (j.artifacts ?? []).find((a: any) => a.key === r?.key); return !a || (typeof a.value === 'string' && !String(p.review ?? '').includes(a.value.trim())) })
   const agent = (q: any) => !!q.executor && !/^(none|human)$/.test(q.executor), by = (r.users ?? []).some((u: string) => same(u, d.me)) || (r.teams ?? []).some((t: string) => d.teams.includes(t)) || holds(d.roles, r.roles ?? [])
   const told = [...all].reverse().find(q => q.stage === i.stage && q.outcome === 'rejected' && (q.checkpoints ?? []).some((c: any) => c.type === 'human_input' && c.result === 'rejected'))
   const work: Detail['work'] = {}
   for (const q of all) { const o = (work[q.stage] ??= [0, 0, 0]); o[0]++; o[1] += q.costUsd ?? 0; o[2] += q.workSeconds ?? 0 }
   // A review already holds what the stage hands over: do not show it twice.
-  const texts = p && review.text.length > 600 ? [] : shown.filter(a => !url(a.value)).slice(-4).map(a => ({ name: label(a.key), text: typeof a.value === 'object' ? '```json\n' + whole(JSON.stringify(a.value, null, 2), 4000).text + '\n```' : whole(a.value, 12000).text }))
+  const texts = p && review.text.length > 600 ? [] : shown.filter(a => !url(a.value) && !(typeof a.value === 'string' && String(p?.review ?? '').includes(a.value.trim()))).slice(-4).map(a => ({ name: label(a.key), text: typeof a.value === 'object' ? '```json\n' + whole(JSON.stringify(a.value, null, 2), 4000).text + '\n```' : whole(a.value, 12000).text }))
   return {
-    id: i.id, at: i.updated, ver: `${w.state}/${w.stage ?? ''}/${last?.identifier ?? ''}`, error: '', exec: j.stage?.executor ?? '', work, made: w.createdAt ?? '', owner: name(w.assignee), team: (w.team ?? []).map(name), helped: Math.max(w.humanInterventions ?? 0, all.reduce((n, q) => n + (q.humanInterventions ?? 0), 0)), source: url(w.source?.url),
-    ask: p ? { title: tidy(p.title, 160), review: review.text, short: review.left, kind: p.kind ?? 'approval', questions: whole(asked(p.questions ?? (p.kind === 'question' ? last?.questions : '')), 6000).text, responders: [...(r.users ?? []).map((u: string) => (same(u, d.me) ? 'you' : who(name(u)))), ...(r.teams ?? []).map((t: string) => team(name(t))), ...(r.roles ?? []).map((x: string) => `the ${name(x)} role`)], ...outcome(d, i, j, p) } : null,
+    run: String((p ? p.stageRun : last?.identifier) ?? ''), id: i.id, at: i.updated, ver: `${w.state}/${w.stage ?? ''}/${last?.identifier ?? ''}`, error: '', exec: j.stage?.executor ?? '', work, made: w.createdAt ?? '', owner: name(w.assignee), team: (w.team ?? []).map(name), helped: Math.max(w.humanInterventions ?? 0, all.reduce((n, q) => n + (q.humanInterventions ?? 0), 0)), source: url(w.source?.url),
+    ask: p ? { cp: String(p.checkpoint ?? ''), form: form(p), seen: mark(p), title: tidy(p.title, 160), review: review.text, short: review.left, whole: !review.left && !lost && !!review.text.trim(), kind: p.kind ?? 'approval', questions: whole(asked(p.questions ?? (p.kind === 'question' ? last?.questions : '')), 6000).text, responders: [...(r.users ?? []).map((u: string) => (same(u, d.me) ? 'you' : who(name(u)))), ...(r.teams ?? []).map((t: string) => team(name(t))), ...(r.roles ?? []).map((x: string) => `the ${name(x)} role`)], ...outcome(d, i, j, p) } : null,
     pr: url(pull?.value), link: other ? { name: label(other.key).replace(/ ?url$/i, '') || 'Link', url: url(other.value) } : null, texts, request: whole(w.description, 4000).text, failed: whole(w.outcomeReason, 4000).text,
     runs: all.slice(-12).map(q => ({ stage: q.stage, n: q.try ?? 1, outcome: tidy(q.outcome, 40), why: q === told ? (!q.outcomeReason || /^["“].*["”] was rejected\.?$/.test(q.outcomeReason) ? 'It was rejected without a note.' : whole(q.outcomeReason, 4000).text) : '', note: q.outcome && q.outcome !== 'success' && q !== told ? tidy(String(q.outcomeReason ?? '').replace(/\s+/g, ' '), 160) : '', secs: q.workSeconds ?? 0, cost: q.costUsd ?? 0, who: q.executor ?? '', by: name(q.workedBy) })),
     ran: all.length, agentSecs: all.filter(agent).reduce((n, q) => n + (q.workSeconds ?? 0), 0), passed: [...new Set(all.filter(q => q.outcome === 'success').map(q => String(q.stage)))], tryMax: j.stage?.maxTries ?? 0, spent: !!j.spendLimit && (j.spendLimit.remainingUsd ?? 1) <= 0,
     canAnswer: !p ? null : by ? true : r.roles?.length && !d.roles ? null : false, canUpdate: perm ? !!perm.hasAccess : null,
   }
 }
-export const unread = (i: Item, error: string): Detail => ({ id: i.id, at: i.updated, ver: i.ver, error: tidy(error, 200) || 'No answer', exec: '', work: {}, made: '', owner: '', team: [], helped: 0, source: '', ask: null, pr: '', link: null, texts: [], request: '', failed: '', runs: [], ran: 0, agentSecs: 0, passed: [], tryMax: 0, spent: false, canAnswer: null, canUpdate: null })
+export const unread = (i: Item, error: string): Detail => ({ run: '', id: i.id, at: i.updated, ver: i.ver, error: tidy(error, 200) || 'No answer', exec: '', work: {}, made: '', owner: '', team: [], helped: 0, source: '', ask: null, pr: '', link: null, texts: [], request: '', failed: '', runs: [], ran: 0, agentSecs: 0, passed: [], tryMax: 0, spent: false, canAnswer: null, canUpdate: null })
 
 // Details that do not fit lose what was handed over first, then the end of the question. The text says so.
 export function squeeze(x: Detail, room: number): Detail {
   const size = (y: Detail) => JSON.stringify(y).length
   if (size(x) <= room) return x
   let y: Detail = { ...x, texts: x.texts.length ? [{ name: 'Results', text: 'They are too long to show here. Open the item in Port to read them.' }] : [], runs: x.runs.slice(-4) }
-  for (let n = 12000; size(y) > room && n > 100 && y.ask; n = Math.floor(n / 2)) { const t = whole(x.ask!.review, n); y = { ...y, ask: { ...y.ask, review: t.text, short: x.ask!.short + t.left } } }
+  for (let n = 12000; size(y) > room && n > 100 && y.ask; n = Math.floor(n / 2)) { const t = whole(x.ask!.review, n); y = { ...y, ask: { ...y.ask, review: t.text, short: x.ask!.short + t.left, whole: x.ask!.whole && !t.left } } }
   return y
 }

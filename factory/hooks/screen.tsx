@@ -1,9 +1,9 @@
 // The terminal layout. One screen for the side panel and the full window: wide puts the list beside the item, narrow puts it above.
 // The screen is built as rows of coloured text, so every click lands on exactly what is drawn.
 import type { Data, Detail, Item, Nav, Press, View } from '../types'
-import { DARK, LIGHT, SORTS, STATE, STATES, tips, advice, agent, ago, avg, awayOf, chop, count, countOf, cut, dur, findLine, forMe, heldOf, hiddenFrom, allRead, inAll, isLive, UNSURE, leftOut, lineName, linkName, locked, needsMe, nextStage, oldest, pad, people, portLabel, team, total as openWork, usd, waitsOn, who, whyQueued } from './kit'
+import { DARK, DECIDES, KEY, LABEL, lay, LIGHT, NONE, SORTS, STATE, STATES, WORDS, badge, jobOf, lineOffers, offers, plan, tips, advice, agent, ago, avg, awayOf, chop, count, countOf, cut, dur, findLine, forMe, heldOf, hiddenFrom, allRead, inAll, isLive, UNSURE, leftOut, lineName, linkName, locked, needsMe, nextStage, oldest, pad, people, portLabel, team, total as openWork, usd, waitsOn, who, whyQueued } from './kit'
 import type { Lane, Pal } from './kit'
-import { START, place, step } from './step'
+import { START, click, place, step } from './step'
 import type { Act } from './step'
 type Props = { data: Data; details: Record<string, Detail>; view: View; nav: Nav; press: Press }
 type Span = { t: string; c?: string; b?: string; w?: boolean; u?: boolean; k?: string }
@@ -46,7 +46,7 @@ function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
   let code = ''
   lines.forEach((raw, at) => {
     const open = /^\s*(`{3,}|~{3,})\s*([^`]*)$/.exec(raw), shut = /^\s*(`{3,}|~{3,})\s*$/.exec(raw)?.[1]
-    if (!code && open) { code = open[1]!; if (open[2]!.startsWith('mermaid')) out.push([{ t: 'Diagram, as its source text. Open the item in Port to see it drawn.', c: p.muted }]); return }
+    if (!code && open) { code = open[1]!; if (open[2]!.startsWith('mermaid')) out.push([{ t: 'Diagram, as its source text. Open the item in Port to see it drawn.', c: p.muted }]); if (/^$|^[a-z\d+#.-]{1,12}\s*$|^mermaid\s*$/.test(open[2]!)) return; raw = open[2]! } // words after the fence are text, not a language
     if (code && shut && shut[0] === code[0] && shut.length >= code.length) { code = ''; return }
     if (code) { let t = raw; do { const q = chop(t, w - 2) || t.slice(0, 1); out.push([{ t: '│ ', c: p.line }, { t: q, c: p.text }]); t = t.slice(q.length) } while (t); return }
     if (!raw.trim()) return gap()
@@ -102,7 +102,7 @@ export function facts(q: Ctx, it: Item, x: Detail | undefined, w: number): Row[]
     ['Assigned to', it.owner ? me(it.owner) : 'nobody'],
     ...(x?.team.length ? [['Team', x.team.map(team).join(', ')] as [string, string]] : []), ...(x?.made ? [['Created', `${ago(x.made, q.now)} ago`] as [string, string]] : []), ['Cost so far', total(it, x) ? usd(total(it, x)) : 'nothing yet'],
     ...(x && !x.error ? [...(x.helped ? [['Human help', count(x.helped, 'time')] as [string, string]] : []), ...(x.pr ? [['Pull request', linkName(x.pr), 'v'] as [string, string, string]] : []), ...(x.source ? [['Came from', linkName(x.source, 'item').replace(/^item on /, ''), 'u'] as [string, string, string]] : [])] : [])]
-  return all.flatMap(([a, t, k]) => prose(t.replace(/([*`<\[])/g, '$1'), w - 14, p, p.text2).map((r, n): Row => [{ t: pad(n ? '' : a, 14), c: p.muted }, ...r.map(y => ({ ...y, k, u: !!k }))]))
+  return all.flatMap(([a, t, k]) => lay(t, w - 14).map((r, n): Row => [{ t: pad(n ? '' : a, 14), c: p.muted }, { t: r, c: p.text2, k, u: !!k }]))
 }
 // The full window keeps both beside the text.
 function side(q: Ctx, it: Item, x: Detail | undefined, w: number, h: number): Row[] {
@@ -149,6 +149,8 @@ export function situation(q: Ctx, it: Item, x: Detail | undefined): { say: strin
   const { p, d } = q, line = d.lines.find(l => l.id === it.line), r = x?.runs[x.runs.length - 1]
   const tip = advice(x?.failed ?? ''), pair = (a: string, b: string): Row => q.W < 60 ? [{ t: `${a}: `, c: p.text, w: true }, { t: b, c: p.text2 }] : [{ t: pad(a, 11), c: p.text, w: true }, { t: b, c: p.text2 }]
   const no = (t: string): Row => [{ t, c: p.muted }]
+  const job = jobOf(q.view ?? NONE, it.id, x)
+  if (x && job && job.state !== 'refused') return { say: job.state === 'sending' ? 'Sending to Port…' : job.say, lines: job.state === 'done' ? [no('Waiting for Port to show it.')] : [] }
   if (x && !x.error && x.ver !== it.ver) return { say: 'This item just changed in Port', lines: [no('Refresh to read it as it is now.')] }
   if (it.state === 'ask') {
     if (!x || x.error) return { say: 'An answer is needed', lines: [] }
@@ -160,7 +162,7 @@ export function situation(q: Ctx, it: Item, x: Detail | undefined): { say: strin
     const say = `${it.stageTitle ? `“${it.stageTitle}”` : 'This item'} failed${r && r.stage === it.stage && r.n > 1 ? ` on try ${r.n}${x!.tryMax ? ` of ${x!.tryMax}` : ''}` : ''}`
     if (!x || x.error) return { say, lines: [] }
     return { say, lines: [...(tip ? [[{ t: cut(`Suggested: ${tip.replace(/^[a-z]/, y => y.toUpperCase()).replace(/([.!?])\s.*$/, '$1')}`, Math.max(40, q.W < 100 ? (Math.min(q.W, 104) - 6) * 2 - 14 : 140)), c: p.text }] as Row] : []), ...(locked(x.failed || it.reason) ? [[{ t: 'This looks like missing access. A retry may stop here again until that is fixed.', c: p.warn }]] : []),
-      no(x.canUpdate === false ? `Your Port role can’t change this item. Ask ${people(it, d.me).join(', ') || 'an admin'}.` : 'In Port you can retry this stage or take it over.')] }
+      no(offers(d, it, x, q.view ?? NONE).length ? 'You can retry this stage here, or take it over in Port.' : x.canUpdate === false ? `Your Port role can’t change this item. Ask ${people(it, d.me).join(', ') || 'an admin'}.` : 'In Port you can retry this stage or take it over.')] }
   }
   if (it.state === 'running') return !x || x.error ? { say: `“${it.stageTitle}” is running`, lines: it.progress ? [no(it.progress)] : [] }
     : { say: agent(r) ? `An agent is working on “${it.stageTitle}”` : `${r?.by ? who(r.by) : 'A person'} is working on “${it.stageTitle}”`, lines: it.progress ? [no(it.progress)] : [] }
@@ -171,9 +173,33 @@ export function situation(q: Ctx, it: Item, x: Detail | undefined): { say: strin
   return { say: y.say, lines: [no(y.why)] }
 }
 
+// The question before something is sent: write a reason, answer, or say yes. It has the whole screen, so nothing else can be pressed by mistake.
+function decision(q: Ctx, w: number, h: number): Row[] {
+  const { p, s, d, det } = q, t = (a: string): Row => [{ t: a, c: p.text, w: true }], say = (a: string, c = p.text2) => lay(a, w).map((r): Row => [{ t: r, c }])
+  q.most = 0
+  if (s.mode === 'gone' || !s.hold) return [t('This changed in Port'), ...say('It is not the same any more as what you read. Nothing was sent.'), [], button(p, 'return', 'Look again', 'pri')]
+  const x = det[s.hold.id], to = plan(s.hold, s, d, x), words = WORDS[s.hold.verb], form = x?.ask?.form ?? [], ask = form[s.picks.length]
+  // What is being written keeps its end in view.
+  const typed = () => { const r = say(s.note, p.text), room = Math.max(1, Math.min(8, h - 8)), show = r.slice(-room), last = show.pop() ?? []; return [...show, [...last, { t: '▏', c: p.pri }]].map((y): Row => [{ t: '▎ ', c: p.info }, ...y]) }
+  let body: Row[], act: Row[]
+  if (s.mode === 'note' && words) { body = [...say(`${LABEL[s.hold.verb]}: ${to.name}`, p.text), ...say(words.ask, p.muted), ...say('Type it here: a paste goes to the chat.', p.muted), [], ...typed()]; act = flow([button(p, 'return', words.must && !s.note.trim() ? 'Write a reason first' : 'Next', 'pri'), button(p, '←', 'Back', 'sec', 'left')], w) }
+  else if (s.mode === 'form' && ask) {
+    const own = s.own || !ask.options.length
+    body = [...say(to.name, p.text), [{ t: `Question ${s.picks.length + 1} of ${form.length}`, c: p.muted }], [], ...say(ask.ask, p.text), [], ...(own ? typed() : [...ask.options, 'Something else'].flatMap((o, n): Row[] => link(lay(o, w - 5).map((r): Row => [{ t: r, c: n === s.cur ? p.pri : p.text2 }]).map((r, m): Row => [{ t: n === s.cur && !m ? '▌ ' : '  ', c: p.pri }, { t: m ? '   ' : `${n < 9 ? n + 1 : ' '}  `, c: p.muted }, ...r]), `pick:${n}`)))]
+    act = flow([button(p, 'return', own ? s.note.trim() ? 'Next' : 'Write an answer first' : 'Choose', 'pri'), button(p, '←', 'Back', 'sec', 'left')], w)
+  } else { body = [t(to.title), ...say(to.name, p.text), [], ...to.says.flatMap(a => [...say(a), []])]; act = flow([button(p, 'y', to.yes, 'pri', 'yes'), button(p, 'n', 'No, go back', 'sec', 'no')], w) }
+  if (s.mode === 'sure' && d.error) { body.unshift(...say('Port is not answering now. You can confirm when it does.', p.warn), []); act = [button(p, 'n', 'No, go back', 'sec', 'no')] }
+  // Nothing is confirmed that was not on screen: when it does not fit, yes waits until the end was reached.
+  const fits = Math.max(1, h - act.length - 1), over = body.length > fits, room = over ? Math.max(1, fits - 1) : fits, on = body.findIndex(r => r[0]?.t === '▌ ')
+  q.most = over ? body.length - room : 0
+  const from = !over ? 0 : s.mode === 'sure' ? Math.min(s.scroll, q.most) : on < 0 ? q.most : Math.max(0, Math.min(q.most, on - Math.floor(room / 2)))
+  if (s.mode === 'sure' && !d.error && from < q.most) act = flow([button(p, '↓', 'Read on first', 'pri', 'down'), button(p, 'n', 'No, go back', 'sec', 'no')], w)
+  return [...body.slice(from, from + room), ...(over ? [[{ t: s.mode === 'sure' ? `↑↓ ${from + 1} to ${Math.min(body.length, from + room)} of ${body.length} lines` : 'Not everything fits. Make the panel larger to read it all.', c: p.warn }]] : []), [], ...act]
+}
 function choices(q: Ctx, it: Item, x: Detail | undefined, w: number): Row[] {
   const { p } = q
-  return flow([button(p, 'o', portLabel(it, x), 'pri'), button(p, 'c', 'Ask Claude'), ...(x?.pr ? [button(p, 'v', linkName(x.pr).split(', ')[0]!)] : []), ...(x?.link ? [button(p, 'l', linkName(x.link.url, x.link.name))] : []), button(p, 'y', 'Copy link')], w)
+  const can = offers(q.d, it, x, q.view ?? NONE)
+  return flow([...can.map((y, n) => button(p, KEY[y], y === 'approve' && !q.s.read ? 'Read and approve' : LABEL[y], n ? 'sec' : 'pri')), button(p, 'o', can.length ? 'Open in Port' : portLabel(it, x), can.length ? 'sec' : 'pri'), button(p, 'c', 'Ask Claude'), ...(x?.pr ? [button(p, 'v', linkName(x.pr).split(', ')[0]!)] : []), ...(x?.link ? [button(p, 'l', linkName(x.link.url, x.link.name))] : []), button(p, 'y', 'Copy link')], w)
 }
 
 function item(q: Ctx, it: Item, w0: number, h: number): Row[] {
@@ -191,7 +217,7 @@ function item(q: Ctx, it: Item, w0: number, h: number): Row[] {
     ...name, ...(tight ? [] : [[]]),
     ...(n ? [(line?.stages ?? []).map((y, m) => ({ t: (m === at || passed(y.id) ? '━' : '─').repeat(seg - 1) + ' ', c: m === at ? p[c] : passed(y.id) ? p.ok : p.line }))] : []),
     [{ t: `${lineName(d, it)}: `, c: p.muted }, { t: it.stageTitle || 'not started', c: p.text2 }, { t: at < 0 ? '' : `, stage ${at + 1} of ${n}${next && (two || !spent) ? `, then ${next.title}` : ''}${two ? '' : spent}`, c: p.muted }], [],
-    [{ t: sit.say, c: p.text, w: true }], ...(small ? [...wrapped.slice(0, 2), ...reason] : wrapped), [],
+    ...lay(sit.say, w).map((t): Row => [{ t, c: p.text, w: true }]), ...(small ? [...wrapped.slice(0, 2), ...reason] : wrapped), [],
   ]
   const top = [...head.slice(0, Math.max(1, h - act.length)), ...act], room = h - top.length - 1
   const out = (rows: Row[]) => (two ? beside(rows, side(q, it, x, SIDE, h), w, p) : rows)
@@ -277,7 +303,7 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
     return out
   }
   // The buttons are placed first and never leave the screen; the list and the details share what is left.
-  const act: Row[] = flow([...(st ? [button(p, 'return', st.items.length === 1 ? 'See this item' : `See these ${st.items.length} items`, 'pri')] : []), button(p, 'o', 'Open line in Port', st ? 'sec' : 'pri'), button(p, 'y', 'Copy link')], cw)
+  const pause = lineOffers(d, l, q.view ?? NONE)[0], act: Row[] = flow([...(st ? [button(p, 'return', st.items.length === 1 ? 'See this item' : `See these ${st.items.length} items`, 'pri')] : []), button(p, 'o', 'Open line in Port', st ? 'sec' : 'pri'), ...(pause ? [button(p, 'p', LABEL[pause])] : []), button(p, 'y', 'Copy link')], cw)
   const queued = l.queued, why = queued ? whyQueued(l, d.more.items) : null
   const inn: Row[] = [[{ t: l.title, c: p.text, w: true }, { t: st ? `, ${st.title}` : '', c: p.text, w: true }]]
   if (paused) inn.push(...prose(`‖ Paused. ${l.why || 'Nothing new starts until it is resumed.'}`, cw, p, p.warn).slice(0, 2))
@@ -314,16 +340,18 @@ function help(q: Ctx, w: number, h: number): Row[] {
     title('With an item'), ...l('enter', 'read everything about it'), ...l('o', 'open it in Port, to decide, answer or fix it there'), ...l('y', 'copy its link'), ...l('c', 'ask Claude about it, in the chat'), ...l('v  l', 'open its pull request or its other link'), [],
     title('Move around'), ...l('1  2  3', 'For you, All work, Lines'), ...l('↑ ↓', 'move through the list'), ...l('← →', 'move between stages, on Lines'), ...l('←', 'go back'), ...l('/', 'search all open work'), ...l('d', 'on All work: only what has waited over 2 days'), ...l('s', 'on Lines: sort by urgency, wait, slots or cost'), ...l('f', 'use the full window'), ...l('esc', 'leave the full window'), ...l('g', 'refresh now'), [],
     title('Commands'), ...l('/factory help', 'show the first tips again'), ...l('/factory light', 'light colours; dark goes back'), ...l('/factory us', 'read app.us.port.io; eu reads app.port.io'), [],
-    ...prose('This panel only reads. You decide in Port.', w, p, p.muted),
+    ...(q.view?.acts ? [title('Change something in Port'), ...(DECIDES ? [...l('a', 'approve, or answer a question'), ...l('w', 'continue without answering')] : []), ...l('r', DECIDES ? 'reject, or retry what failed' : 'retry what failed'), ...l('p', 'on Lines: pause or resume the line'), ...prose('You always confirm before anything is sent.', w, p, p.muted), ...prose('To only read again, type /factory actions off', w, p, p.muted), []] : [...prose(`This panel only reads. ${DECIDES ? 'To act from here, type /factory actions on.' : 'To retry failed work or pause a line from here, type /factory actions on.'}`, w, p, p.muted)]),
     ...prose('You can also click anything.', w, p, p.muted)]
   q.most = Math.max(0, all.length - h + 2)
   const from = Math.min(s.scroll, q.most)
   return [...box(all.slice(from, from + h - 2), w, Math.min(all.length, h - 2), p.bg), [], [{ t: q.most ? '↑↓ scroll, any other key closes' : 'Any key closes', c: p.muted }]]
 }
 
+// A paste, or keys typed very fast, comes as one key with all of the text. It is only ever text: no part of it works as a key.
+const pasted = (k: string) => [...k].length > 1 && !/^(up|down|left|right|return|enter|tab|backspace|delete|insert|home|end|page ?up|page ?down|space|escape|clear|wheel ?up|wheel ?down|f\d{1,2})$/.test(k)
 export default function Screen(props: Props, surface: any) {
   const { data: d, details: det, view, press } = props, p = view.light ? LIGHT : DARK, W: number = surface.columns || 100, H: number = surface.rows || 40
-  let s: Nav = surface.state ?? props.nav
+  let s: Nav = surface.state?.who === d.key ? surface.state : props.nav // what the last person was typing is not for the next one
   const clock = typeof Date !== 'undefined' && Date.now ? Date.now() : d.at
   const make = (s: Nav): { rows: Row[]; q: Ctx } => {
     const q: Ctx = { p, d, det, s, v: place(s, d), W, H, view, wide: W >= 100, most: 0, now: Math.max(d.at, clock) }
@@ -331,10 +359,10 @@ export default function Screen(props: Props, surface: any) {
   }
   let shot = make(s)
   let act: Act | null = null // what the keys of this frame ask for: posts of one frame replace each other
-  const press1 = (k: string, seen = s.seen) => {
-    const r = step(s, k, d, det, shot.q.most)
+  const press1 = (k: string, seen = s.seen, clicked = false) => {
+    const r = step(clicked ? click(s, k) : s, k, d, det, shot.q.most, view)
     if (r.s === s && !r.act && seen === s.seen) return
-    s = { ...r.s, seen }
+    s = { ...r.s, seen, who: d.key }
     surface.setState(s)
     const it = place(s, d).it
     act = r.act ?? act
@@ -342,14 +370,14 @@ export default function Screen(props: Props, surface: any) {
   }
   { // Keys the side panel heard, each one once. If more came than were kept, the whole burst is dropped: half of it could mean something else.
     const missed = press.n - s.seen
-    if (missed > press.keys.length) { s = { ...s, seen: press.n }; surface.setState(s) }
+    if (missed > press.keys.length) { s = { ...s, seen: press.n, who: d.key }; surface.setState(s) }
     else for (const k of missed > 0 ? press.keys.slice(-missed) : []) { press1(k, s.seen + 1); shot = make(s) }
   }
-  surface.onKey((e: { key: string; ctrl?: true; meta?: true }) => { if (!e.ctrl && !e.meta) press1(e.key) })
+  surface.onKey((e: { key: string; ctrl?: true; meta?: true }) => { if (!e.ctrl && !e.meta) press1(pasted(e.key) ? `text:${e.key}` : e.key) })
   surface.onPointer((e: { type: string; x: number; y: number; button?: string }) => {
     if (e.type !== 'up' || (e.button && e.button !== 'left')) return
     let x = 0
-    for (const sp of shot.rows[e.y] ?? []) { if (e.x < x + sp.t.length) { if (sp.k) { if (s.mode === 'search') { press1('return'); shot = make(s) } press1(sp.k) } return } x += sp.t.length }
+    for (const sp of shot.rows[e.y] ?? []) { if (e.x < x + sp.t.length) { if (sp.k) { if (s.mode === 'search') { press1('return'); shot = make(s) } press1(sp.k, s.seen, true) } return } x += sp.t.length }
   })
   const { Box, Text } = surface.elements
   return <Box flexDirection="column" width={W} height={H} backgroundColor={p.bg}>{shot.rows.map(r => <Text wrap="clip">{join(r, p).map(x => <Text color={x.c ?? p.text} {...(x.b === p.bg ? {} : { backgroundColor: x.b })} {...(x.w ? { weight: 'bold' } : {})} {...(x.u ? { underline: true } : {})}>{x.t.replace(/\u200b/g, '')}</Text>)}</Text>)}</Box>
@@ -359,23 +387,24 @@ function paint(q: Ctx): Row[] {
   const { p, d, s, v, W, H, wide } = q, at = s.only ? 2 : s.tab
   const tab = (n: number, t: string, c: number | string, hot = false): Row => { const on = n === at, b = on ? p.pri : undefined, k = String(n + 1); return [{ t: ` ${n + 1} `, c: on ? p.priFg : p.muted, b, k }, { t: t + ' ', c: on ? p.priFg : p.text2, b, w: on, k }, ...(c ? [{ t: `(${c}) `, c: on ? p.priFg : hot ? p.warn : p.muted, b, w: on, k }] : []), { t: ' ' }] }
   const old = q.now - d.at, age = ago(new Date(d.at).toISOString(), q.now)
-  const head = ends([...tab(0, 'For you', forMe(d), true), ...tab(1, W < 46 ? 'All' : 'All work', d.items.length && !d.missing.includes('items') ? openWork(d) : 0), ...tab(2, 'Lines', 0)], wide ? [{ t: `${cut(d.org, 28)}, ${who(d.me)}, updated ${old < 60000 ? 'just now' : age + ' ago'}   Read-only beta `, c: p.muted, k: 'g' }] : W >= 72 ? [{ t: 'Read-only beta ', c: p.muted }] : [], W)
-  const keys = s.mode === 'search' ? 'enter keep   ← clear' : s.mode === 'help' ? '' : s.read ? '↑↓ scroll   space next page   ← back' : at === 2 && !s.only ? `↑↓ line   ←→ stage   ${wide ? 'enter see the work   ' : ''}s sort${W < 60 ? '' : '   / search'}` : `${W < 60 ? '' : '↑↓ move   '}enter read${s.only || s.q ? '   ← back' : s.tab === 1 ? `   d ${s.old ? 'all' : 'over 2 days'}` : ''}   / search`
-  const said = q.view?.note ?? '', long = said.length > W - 2, foot = said && !long ? [{ t: ` ${said}`, c: p.ok }] : ends([{ t: ` ${keys}`, c: p.muted }], s.mode ? [] : [{ t: '? help ', c: p.muted, k: '?' }], W)
+  const head = ends([...tab(0, 'For you', forMe(d), true), ...tab(1, W < 46 ? 'All' : 'All work', d.items.length && !d.missing.includes('items') ? openWork(d) : 0), ...tab(2, 'Lines', 0)], wide ? [{ t: `${cut(d.org, 28)}, ${who(d.me)}, updated ${old < 60000 ? 'just now' : age + ' ago'}   ${badge(!!q.view?.acts)} `, c: p.muted, k: 'g' }] : W >= 72 ? [{ t: `${badge(!!q.view?.acts)} `, c: p.muted }] : [], W)
+  const keys = s.hold || s.mode === 'gone' ? '' : s.mode === 'search' ? 'enter keep   ← clear' : s.mode === 'help' ? '' : s.read ? '↑↓ scroll   space next page   ← back' : at === 2 && !s.only ? `↑↓ line   ←→ stage   ${wide ? 'enter see the work   ' : ''}s sort${W < 60 ? '' : '   / search'}` : `${W < 60 ? '' : '↑↓ move   '}enter read${s.only || s.q ? '   ← back' : s.tab === 1 ? `   d ${s.old ? 'all' : 'over 2 days'}` : ''}   / search`
+  const said = q.view?.note ?? '', long = said.length > W - 2, foot = said && !long ? [{ t: ` ${said}`, c: q.view?.bad ? p.warn : p.ok }] : ends([{ t: ` ${keys}`, c: p.muted }], s.mode ? [] : [{ t: '? help ', c: p.muted, k: '?' }], W)
   const h = H - 3, bar: Row[] = []
   // A message that does not fit on the last row, such as a link to copy by hand, is shown whole.
-  if (long) { for (let t = said; t; ) { const c = chop(t, W - 2); bar.push([{ t: ` ${c}`, c: p.ok }]); t = t.slice(c.length) } bar.push([]) }
+  if (long) { for (let t = said; t; ) { const c = chop(t, W - 2); bar.push([{ t: ` ${c}`, c: q.view?.bad ? p.warn : p.ok }]); t = t.slice(c.length) } bar.push([]) }
   // Old numbers are never shown as if they were new, at any width.
   if (d.error || old > 240000) bar.push(...prose(`${d.error ? 'Port is not answering.' : 'Not refreshed lately.'} This is from ${age} ago. Press g to try again.`, W - 2, p, p.bad).map(r => [{ t: ' ' }, ...link([r], 'g')[0]!]), [])
   if (d.missing.some(m => m !== 'items') || (d.missing.length && s.tab === 2)) bar.push(...prose(`You can’t see ${hiddenFrom(d)}, so some names and progress are missing. A Port admin can allow it. Press m to copy a message for them.`, W - 2, p, p.warn).map(r => [{ t: ' ' }, ...link([r], 'm')[0]!]), [])
   if (leftOut(d) && s.tab > 0) bar.push(...prose(leftOut(d), W - 2, p, p.muted).slice(0, H < 30 ? 1 : 3).map(r => [{ t: ' ' }, ...r]), [])
-  if (q.view?.tips && s.mode !== 'help' && H >= 24) bar.push([{ t: ' New here?', c: p.text, w: true }], ...tips(false).flatMap((t, n) => prose(`${n + 1}. ${t}`, W - 3, p, p.text2)).map((r): Row => [{ t: ' ' }, ...r]), [{ t: ' ' }, ...button(p, 'x', 'Got it')], [])
+  if (q.view?.tips && !s.mode && H >= 24) bar.push([{ t: ' New here?', c: p.text, w: true }], ...tips(false, q.view.acts).flatMap((t, n) => prose(`${n + 1}. ${t}`, W - 3, p, p.text2)).map((r): Row => [{ t: ' ' }, ...r]), [{ t: ' ' }, ...button(p, 'x', 'Got it')], [])
   if (s.tab === 1 && (s.mode === 'search' || s.q)) bar.push([{ t: ' / ', c: p.muted, k: '/' }, { t: s.q, c: p.text, w: true, k: '/' }, { t: s.mode === 'search' ? '▏' : '', c: p.pri }, { t: `  ${count(v.flat.length, 'match', 'matches')}`, c: p.muted }], [])
   else if (s.only) { const l = v.lanes.find(y => y.line.id === s.only!.line); bar.push([{ t: ' ← Lines ', c: p.text, k: 'left' }, { t: ` ${l?.line.title}, ${l?.at.find(a => a.id === s.only!.stage)?.title ?? 'not started'}`, c: p.muted }], []) }
   else if (s.old && s.tab === 1) bar.push([{ t: ` Waiting over 2 days: ${v.flat.length} `, c: p.warn, w: true }, { t: ' d shows all', c: p.muted, k: 'd' }], [])
   const inset = (rows: Row[], x: number, w: number): Row[] => rows.map(r => fit([{ t: ' '.repeat(x) }, ...r], w, p.bg)), room = Math.max(1, h - bar.length)
   let main: Row[]
-  if (s.mode === 'help') main = inset(help(q, W - 6, room), 3, W)
+  if (s.hold || s.mode === 'gone') main = inset(decision(q, Math.min(W - 6, 100), room), 3, W)
+  else if (s.mode === 'help') main = inset(help(q, W - 6, room), 3, W)
   else if (s.tab === 2) main = linesTab(q, W - 2, room).map(r => fit([{ t: ' ' }, ...r], W, p.bg))
   else if (!v.it) main = inset(empty(q, W - 6), 3, W)
   else if (s.read) main = inset(reader(q, v.it, W - 4, room), 2, W)

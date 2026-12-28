@@ -94,7 +94,7 @@ test('only four tools, all of them reads', async () => {
 
 test('anything but a read is refused before it leaves', async () => { let n = 0; const call = onlyReads(async () => { n++ }); await call('list_entities', {}); expect(call('decide_work_item', {})).rejects.toThrow('not a read'); expect(n).toBe(1) })
 test('Port is called in one place, behind that check', async () => {
-  const code = await Bun.file(new URL('../hooks/register.tsx', import.meta.url)).text(); expect(code.split('mcp.call(').length).toBe(2); expect(code).toMatch(/onlyReads\(async \(tool, args\) => \{\n  const r = await \$\.mcp\.call\(/)
+  const code = await Bun.file(new URL('../hooks/register.tsx', import.meta.url)).text(); expect(code.split('mcp.call(').length).toBe(2); for (const s of ["onlyReads(raw($, server))", "calm(onlyReads(call))", "calm(onlyWrites(call))"]) expect(code).toContain(s); expect(code.match(/\braw\(/g)!.length).toBe(2)
 })
 test('addresses are encoded, not changed', () => {
   expect(decodeURI(url('https://wiki.example/設計/計画'))).toBe('https://wiki.example/設計/計画'); expect(url('https://a.example/x?a=1&b=%20c#d')).toBe('https://a.example/x?a=1&b=%20c#d')

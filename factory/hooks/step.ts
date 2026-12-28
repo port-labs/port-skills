@@ -1,10 +1,11 @@
 // Every key and click goes through step(): (where the person is, what they pressed) -> (where they are now, what to do).
-// Both layouts share it, so a key means the same thing everywhere. Nothing here changes anything in Port.
-import type { Data, Detail, Item, Nav } from '../types'
-import { SORTS, everything, findLine, forYou, lanes, stageOf } from './kit'
-export const START: Nav = { tab: 0, sel: '', was: ['', ''], line: '', stage: '', only: null, old: false, read: false, scroll: 0, mode: '', q: '', seen: 0, sort: 0 }
+// Both layouts share it, so a key means the same thing everywhere. Nothing here changes anything in Port: send is a request, which register.tsx checks again.
+import type { Data, Detail, Hold, Item, Nav, Order, Question, Verb } from '../types'
+import { KEY, NONE, SORTS, WORDS, everything, findLine, forYou, lanes, lineOffers, offers, seenOnly, stageOf } from './kit'
+import type { May } from './kit'
+export const START: Nav = { tab: 0, sel: '', was: ['', ''], line: '', stage: '', only: null, old: false, read: false, scroll: 0, mode: '', q: '', seen: 0, sort: 0, hold: null, note: '', noteFor: '', picks: [], cur: 0, own: false }
 // open: a page in the browser, or with copy its address on the clipboard. ask: words for the prompt, which the person sends or not.
-export type Act = { open?: { kind: 'item' | 'line'; id: string } | { url: string }; copy?: true; ask?: string; again?: true; tips?: true; admin?: true }
+export type Act = { open?: { kind: 'item' | 'line'; id: string } | { url: string }; copy?: true; ask?: string; again?: true; tips?: true; admin?: true; send?: Order }
 
 export const place = (s: Nav, d: Data) => {
   const groups = s.tab === 0 ? forYou(d.items) : s.tab === 1 ? everything(d.items, s.q, s.only, d.lines, s.old && !s.only ? new Date(d.at - 2 * 864e5).toISOString() : '') : []
@@ -23,8 +24,59 @@ export const askFor = (i: Item) => {
       : `Give me a short status of Port work item "${i.id}". ${read}`
 }
 
-export function step(s: Nav, k: string, d: Data, det: Record<string, Detail>, most: number): { s: Nav; act?: Act } {
+const SHUT: Partial<Nav> = { mode: '', hold: null, picks: [], cur: 0, own: false }
+const holdOn = (verb: Verb, d: Data, id: string, x?: Detail): Hold => ({ verb, id, key: d.key, ver: x ? x.ver : d.lines.find(l => l.id === id)?.status ?? '', run: x?.run ?? '', cp: x?.ask?.cp ?? '', seen: x?.ask?.seen ?? '' })
+// An open question belongs to one item or line, as it was when it opened. Everything behind it has to hold still, at every key.
+const holds = (h: Hold, s: Nav, d: Data, det: Record<string, Detail>, may: May) => {
+  const x = det[h.id], line = h.verb === 'pause' || h.verb === 'resume', now = holdOn(h.verb, d, h.id, line ? undefined : x)
+  return (line ? lineOffers(d, d.lines.find(l => l.id === h.id), may) : place(s, d).it?.id === h.id ? offers(d, d.items.find(i => i.id === h.id), x, may) : []).includes(h.verb) && (Object.keys(h) as (keyof Hold)[]).every(k => h[k] === now[k])
+}
+// The answers under the names of Port's own form. Every question gets one: Port fills in its recommendation for one that is left out.
+export const fieldsOf = (form: Question[], picks: Nav['picks']): Record<string, string> => Object.fromEntries(form.flatMap((q, n) => { const p = picks[n] && { ...picks[n]!, text: picks[n]!.own || !q.options.length ? seenOnly(picks[n]!.text) : picks[n]!.text }; return !p ? [] : !q.options.length ? [[`Question ${q.n}`, p.text]] : p.own ? [[`Choice ${q.n}`, 'Other'], [`Other ${q.n}`, p.text]] : [[`Choice ${q.n}`, p.text]] }))
+// A click outside an open question puts it away first: it must never type into a reason, or say yes.
+export const click = (s: Nav, k: string): Nav => (s.hold || s.mode === 'gone') && !/^(yes|no|next|left|down|return|pick:\d+)$/.test(k) ? { ...s, ...SHUT } : s
+
+// The keys while a question is open: write, choose, and one last yes.
+// What a yes would send now. The other side works it out by itself too, from what was on screen, and sends only the same.
+export const orderOf = (s: Nav, x: Detail | undefined): Order | null => !s.hold || s.mode !== 'sure' ? null : { ...s.hold, words: WORDS[s.hold.verb] ? seenOnly(s.note) : '', fields: s.hold.verb === 'answer' ? fieldsOf(x?.ask?.form ?? [], s.picks) : {} }
+function deciding(s: Nav, h: Hold, k: string, x: Detail | undefined, more: number): { s: Nav; act?: Act } {
+  const to = (n: Partial<Nav>, act?: Act) => ({ s: { ...s, ...n }, ...(act ? { act } : {}) }), stay = { s }, c = k === 'space' ? ' ' : k, typed = [...c].length === 1, next = k === 'return' || k === 'next'
+  const text = k.startsWith('text:') ? k.slice(5).replace(/\r\n?/g, '\n').replace(/[^\P{C}\n]/gu, ' ') : typed ? c : '', write = () => (text ? to({ note: (s.note + text).slice(0, most).replace(/[\ud800-\udbff]$/, '') }) : stay)
+  const form = x?.ask?.form ?? [], words = WORDS[h.verb], most = words?.most ?? 4000, erase = s.note.replace(/([\ud800-\udbff][\udc00-\udfff]|[^])$/, '')
+  if (s.mode === 'note') {
+    if (k === 'left' || k === 'no') return to(SHUT) // the words stay, for when the person comes back to the same try
+    if (next) return words?.must && !s.note.trim() ? stay : to({ mode: 'sure', scroll: 0 })
+    return k === 'backspace' ? to({ note: erase }) : write()
+  }
+  if (s.mode === 'form') {
+    const q = form[s.picks.length], back = () => (s.picks.length ? to({ picks: s.picks.slice(0, -1), cur: 0, own: false, note: '' }) : to({ ...SHUT, note: '' }))
+    if (!q) return to(SHUT)
+    const pick = (text: string, own: boolean) => { const picks = [...s.picks, { text, own }]; return to({ picks, cur: 0, own: false, note: '', ...(picks.length === form.length ? { mode: 'sure' as const, scroll: 0 } : {}) }) }
+    if (s.own || !q.options.length) {
+      if (k === 'left' || k === 'no') return s.own ? to({ own: false, note: '' }) : back()
+      if (next) return s.note.trim() ? pick(s.note.trim(), !!q.options.length) : stay
+      return k === 'backspace' ? to({ note: erase }) : write()
+    }
+    const choose = (n: number) => (n === q.options.length ? to({ own: true, note: '' }) : q.options[n] !== undefined ? pick(q.options[n]!, false) : stay)
+    if (k === 'left' || k === 'backspace' || k === 'no') return back()
+    if (k === 'up' || k === 'down') return to({ cur: Math.max(0, Math.min(q.options.length, s.cur + (k === 'down' ? 1 : -1))) })
+    return next ? choose(s.cur) : k.startsWith('pick:') ? choose(Number(k.slice(5))) : /^[1-9]$/.test(k) ? (more ? to({ cur: Math.min(q.options.length, Number(k) - 1) }) : choose(Number(k) - 1)) : stay // it moves there when not all of them are on screen
+  }
+  // sure: only y, or a click on yes, sends. Nothing else does.
+  if (more && (k === 'down' || k === 'up' || k === 'space')) return to({ scroll: Math.max(0, Math.min(more, Math.min(s.scroll, more) + (k === 'up' ? -1 : 1))) })
+  if ((k === 'y' || k === 'yes') && s.scroll < more) return stay
+  if (k === 'y' || k === 'yes') return to({ ...SHUT, read: false, scroll: 0 }, { send: orderOf(s, x)! })
+  if (k !== 'n' && k !== 'no' && k !== 'left' && k !== 'backspace') return stay
+  return words ? to({ mode: 'note' }) : h.verb === 'answer' ? to({ mode: 'form', picks: s.picks.slice(0, -1), cur: 0, own: false, note: '' }) : to(SHUT)
+}
+
+export function step(s: Nav, k: string, d: Data, det: Record<string, Detail>, most: number, may: May = NONE): { s: Nav; act?: Act } {
+  if (s.mode === 'gone') return ['return', 'left', 'next', 'no'].includes(k) ? { s: { ...s, ...SHUT } } : { s }
+  // Port that does not answer for a while has changed nothing: the question stays, only yes has to wait.
+  if (s.hold && d.error && s.mode === 'sure' && (k === 'y' || k === 'yes')) return { s }
+  if (s.hold) return holds(s.hold, s, { ...d, error: '' }, det, may) ? deciding(s, s.hold, k, det[s.hold.id], most) : { s: { ...s, ...SHUT, mode: 'gone', read: false, scroll: 0 } }
   const v = place(s, d), it = v.it, x = it && det[it.id]
+  const begin = (verb: Verb, id: string, more: Partial<Nav> = {}) => { const h = holdOn(verb, d, id, verb === 'pause' || verb === 'resume' ? undefined : det[id]), noteFor = `${verb} ${id} ${h.run}`; return { s: { ...s, ...SHUT, ...more, scroll: 0, hold: h, mode: verb === 'answer' ? 'form' as const : WORDS[verb] ? 'note' as const : 'sure' as const, note: s.noteFor === noteFor && WORDS[verb] ? s.note : '', noteFor } } }
   const to = (n: Partial<Nav>, act?: Act) => ({ s: { ...s, ...n }, ...(act ? { act } : {}) }), stay = { s }
   const c = k === 'space' ? ' ' : k, typed = [...c].length === 1
   const back = k === 'left' || k === 'backspace' || k === 'h', up = k === 'up' || k === 'k', dn = k === 'down' || k === 'j'
@@ -33,6 +85,7 @@ export function step(s: Nav, k: string, d: Data, det: Record<string, Detail>, mo
   const open = (l: string, st: string, sel = ''): Partial<Nav> => ({ ...tab(1), only: { line: l, stage: st }, line: l, stage: st, sel })
 
   if (s.mode === 'help') return up || dn ? to({ scroll: Math.max(0, Math.min(most, s.scroll + (dn ? 1 : -1))) }) : to({ mode: '', scroll: 0 })
+  if (s.mode === 'search' && k.startsWith('text:')) return to({ q: (s.q + k.slice(5).replace(/[\s\p{C}]+/gu, ' ')).slice(0, 200), sel: '' })
   if (s.mode === 'search' && !/^\w+:/.test(k)) {
     if (k === 'return' && !v.flat.length) { const l = findLine(d.lines, s.q)[0]; return l ? to(line(l.id)) : stay }
     if (k === 'return' || k === 'down') return to({ mode: '' })
@@ -53,8 +106,10 @@ export function step(s: Nav, k: string, d: Data, det: Record<string, Detail>, mo
   if (k.startsWith('go:')) { const i = d.items.find(q => q.id === k.slice(3)); return i ? to(open(i.line, stageOf(i, d.lines), i.id)) : stay }
   if (k.startsWith('line:')) return to(line(k.slice(5)))
   if (k.startsWith('at:')) { const [, l, st] = k.split(':'); return l === v.lane?.line.id && (st === undefined || st === v.stage?.id) && v.stage ? to(open(l!, v.stage.id)) : to({ line: l!, stage: st ?? '' }) }
+  if (k.startsWith('hold:')) { const id = k.slice(5), l = d.lines.find(q => q.id === id), verb = lineOffers(d, l, may)[0]; return l && verb ? begin(verb, id, { tab: 2, line: id }) : stay }
   if (s.tab === 2) {
     const l = v.lane
+    if (k === 'p' && l) { const verb = lineOffers(d, l.line, may)[0]; return verb ? begin(verb, l.line.id, { line: l.line.id }) : stay }
     if (k.startsWith('see:')) return to({}, { open: { kind: 'line', id: k.slice(4) } })
     if (!l) return stay
     if (up || dn) { const n = v.lanes[v.lanes.indexOf(l) + (dn ? 1 : -1)]; return n ? to({ line: n.line.id, stage: '' }) : stay }
@@ -78,6 +133,9 @@ export function step(s: Nav, k: string, d: Data, det: Record<string, Detail>, mo
     if (k === 'd' && s.tab === 1 && !s.only) return to({ old: !s.old, sel: '' })
   }
   if (!it) return stay
+  const verb = offers(d, it, x, may).find(q => KEY[q] === k)
+  // Approving takes two steps by design: the item is opened first, so its text is on screen. Only then can it be approved.
+  if (verb) return verb === 'approve' && !(s.read && s.sel === it.id) ? to({ sel: it.id, read: true, scroll: 0 }) : begin(verb, it.id, { sel: it.id })
   if (k === 'o') return to({ sel: it.id }, { open: { kind: 'item', id: it.id } })
   if (k === 'y') return to({ sel: it.id }, { open: { kind: 'item', id: it.id }, copy: true })
   if (k === 'v' && x?.pr) return to({ sel: it.id }, { open: { url: x.pr } })

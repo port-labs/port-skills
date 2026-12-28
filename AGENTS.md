@@ -35,8 +35,10 @@ relevant `skills/*/SKILL.md` instead of this file.
 - Don't hand-bump `.claude-plugin/plugin.json`'s `version`. CI does that
   automatically (and tags a release) on every merge to `main` that touches
   `skills/`, `.claude/skills/`, `.claude-plugin/`, `factory/`, or `.mcp.json`.
-- `factory/` is the `/factory` panel, for Claude Code only. It only reads from
-  Port: keep it that way. Run `factory/checks/run.sh` after a change (needs Bun
-  and Claude Code). Keep `hooks/` out of the repo root, where the Copilot and
+- `factory/` is the `/factory` panel, for Claude Code only. Only
+  `factory/hooks/send.ts` may change something in Port, once per action and after
+  the person confirmed it: keep it that way. `DECIDES` in `factory/hooks/kit.ts`
+  stays `false`: decisions are made in Port until its tool can tie them to one
+  stage run. Run `factory/checks/run.sh` after a change (needs Bun and Claude Code). Keep `hooks/` out of the repo root, where the Copilot and
   Devin plugins look for hooks, and don't add `engines` to `plugin.json`: it
   would take the skills away from people on an older Claude Code.

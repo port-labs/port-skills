@@ -1,7 +1,7 @@
 // The factory in the Claude app and in editors: real text sizes, cards and pictures, in the app's own light or dark colours.
 // It shares step() with the terminal, so a press means the same thing in both.
 import type { Data, Detail, Item, Nav, View } from '../types'
-import { safeText, DARK, SORTS, STATE, STATES, tips, agent, ago, avg, awayOf, count, cut, dur, findLine, forMe, heldOf, hiddenFrom, allRead, inAll, isLive, UNSURE, leftOut, lineName, linkName, needsMe, oldest, people, portLabel, total as openWork, usd, waitsOn, who, whyQueued } from './kit'
+import { safeText, DARK, KEY, LABEL, SORTS, STATE, STATES, WORDS, badge, lineOffers, offers, plan, tips, agent, ago, avg, awayOf, count, cut, dur, findLine, forMe, heldOf, hiddenFrom, allRead, inAll, isLive, UNSURE, leftOut, lineName, linkName, needsMe, oldest, people, portLabel, total as openWork, usd, waitsOn, who, whyQueued } from './kit'
 import type { Lane } from './kit'
 import { facts, situation, total } from './screen'
 import type { Ctx } from './screen'
@@ -25,11 +25,11 @@ const LOGO = svg(28, 28, '<rect x=".5" y=".5" width="27" height="27" rx="7" fill
 const pillW = (t: string) => Math.round(raw(t).length * 6.6 + 30)
 const pill = (state: string, t: string) => svg(pillW(t), 22, `<rect width="${pillW(t)}" height="22" rx="11" fill="${state === 'queued' ? '#C4C4CE' : fill(state)}"/><g transform="translate(6 4.5) scale(.8)">${SHAPE[state]!.replace(/#1E1C24/g, state === 'queued' ? '#C4C4CE' : fill(state)).replace(/F(?=")/g, '#1E1C24')}</g><text x="23" y="15" font-family="system-ui,-apple-system,sans-serif" font-size="12" font-weight="600" fill="#1E1C24">${esc(t)}</text>`)
 
-export type Tools = { go: (k: string) => Promise<unknown>; find: (q: string) => Promise<unknown> }
+export type Tools = { go: (k: string) => Promise<unknown>; find: (q: string) => Promise<unknown>; type: (t: string) => Promise<unknown> }
 
 export function App(El: any, h0: { d: Data; det: Record<string, Detail>; nav: Nav; view: View; cols: number; now: number }, tools: Tools): any {
   const { Box, Text, Button, Svg, Input, Markdown, Link } = El, { d, det, cols, view } = h0, s = h0.nav, v = place(s, d), wide = cols >= 96, now = h0.now
-  const q: Ctx = { p: DARK, d, det, s, v, W: 200, H: 60, wide: true, most: 0, now }
+  const q: Ctx = { p: DARK, d, det, s, v, W: 200, H: 60, wide: true, most: 0, now, view }
   const icon = (state: string, size = 14) => <Svg source={svg(16, 16, mark(state))} alt={state === 'done' ? 'Passed' : STATE[state]![1]} width={size} height={size} />
   const T = (t: string, o: any = {}) => <Text {...o}>{raw(t)}</Text>
   const dim = (t: string, o: any = {}) => T(t, { color: 'inactive', ...o })
@@ -55,17 +55,17 @@ export function App(El: any, h0: { d: Data; det: Record<string, Detail>; nav: Na
   const tab = (n: number, t: string) => { const on = n === at; return <Button key={`tab-${n}`} plain label={t} hotkey={String(n + 1)} onPress={() => tools.go(String(n + 1))}><Box key={`tab-${n}-box`} flexDirection="column" gap="xs"><Text color={on ? 'text' : 'inactive'} weight={on ? 'semibold' : 'regular'} hover={{ color: 'text' }}>{t}</Text><Box height={0.12} width="100%" backgroundColor={on ? 'text' : 'transparent'} /></Box></Button> }
   const head = <Box flexDirection="column" gap="md">
     <Box flexDirection="row" justifyContent="space-between" alignItems="center" gap="md">
-      <Box flexDirection="row" alignItems="center" gap="sm"><Svg source={LOGO} alt="Port" width={28} height={28} />{h2('Software Factory')}{wide ? dim(`${cut(d.org, 28)}, ${who(d.me)}`) : null}{dim('Read-only beta', { size: 'footnote' })}</Box>
+      <Box flexDirection="row" alignItems="center" gap="sm"><Svg source={LOGO} alt="Port" width={28} height={28} />{h2('Software Factory')}{wide ? dim(`${cut(d.org, 28)}, ${who(d.me)}`) : null}{dim(badge(view.acts), { size: 'footnote' })}</Box>
       <Box flexDirection="row" alignItems="center" gap="sm">{cols < 80 && !stale ? null : T(stale ? `From ${ago(new Date(d.at).toISOString(), now)} ago` : 'Up to date', { color: stale ? 'warning' : 'inactive', size: 'footnote' })}{btn('g', 'Refresh', { kind: 'quiet' })}</Box>
     </Box>
     <Box flexDirection="column"><Box flexDirection="row" gap="lg">{tab(0, `For you${forMe(d) ? `  ${forMe(d)}` : ''}`)}{tab(1, d.missing.includes('items') ? 'All work' : `All work  ${openWork(d)}`)}{tab(2, 'Lines')}</Box>{rule()}</Box>
     {d.error ? card([h3('Port is not answering'), dim('These are the last numbers it gave. The panel tries again every minute.')], { borderColor: 'warning' }) : null}
     {d.missing.length ? card([T(`You can’t see ${hiddenFrom(d)}, so some names and progress are missing. A Port admin can allow it.`, { color: 'text' }), row(btn('m', 'Copy a message for your admin'))], { borderColor: 'warning' }) : null}
     {leftOut(d) && s.tab > 0 ? dim(leftOut(d)) : null}
-    {view.note ? <Box flexDirection="row" gap="sm" alignItems="center">{icon('done', 14)}<Box flexShrink={1}>{T(view.note, { color: 'text' })}</Box></Box> : null}
+    {view.note ? <Box flexDirection="row" gap="sm" alignItems="center">{view.bad ? null : icon('done', 14)}<Box flexShrink={1}>{T(view.note, { color: view.bad ? 'warning' : 'text' })}</Box></Box> : null}
     {view.tips && (s.tab > 0 || s.read) ? newHere() : null}
   </Box>
-  function newHere() { return card([h3('New here?'), ...tips(true).map((t, n) => <Box flexDirection="row" gap="sm"><Box width={3} flexShrink={0}>{dim(`${n + 1}.`)}</Box><Box flexShrink={1}>{T(t, { color: 'text' })}</Box></Box>), row(btn('x', 'Got it'))]) }
+  function newHere() { return card([h3('New here?'), ...tips(true, view.acts).map((t, n) => <Box flexDirection="row" gap="sm"><Box width={3} flexShrink={0}>{dim(`${n + 1}.`)}</Box><Box flexShrink={1}>{T(t, { color: 'text' })}</Box></Box>), row(btn('x', 'Got it'))]) }
 
   // ---- lists
   const itemRow = (i: Item) => {
@@ -105,10 +105,21 @@ export function App(El: any, h0: { d: Data; det: Record<string, Detail>; nav: Na
     </Box>
   }
 
+  // ---- the question before something is sent. It stands in for the page, so nothing else can be pressed by mistake.
+  const decision = () => {
+    if (!s.hold) return card([h2('This changed in Port'), T('It is not the same any more as what you read. Nothing was sent.', { color: 'text' }), row(btn('return', 'Look again', { kind: 'pri', id: 'look-again' }))], { borderColor: 'warning' })
+    const x = det[s.hold.id], to = plan(s.hold, s, d, x), words = WORDS[s.hold.verb], form = x?.ask?.form ?? [], ask = form[s.picks.length], back = btn('left', 'Back', { kind: 'quiet', id: 'hold-back' })
+    const lines = (t: string) => t.split('\n').map(a => T(a || ' ', { color: 'text' }))
+    const write = (hint: string, must: boolean) => [<Input key={`write-${s.mode}-${s.picks.length}`} placeholder={hint} value={s.note} submitLabel="next" onInput={(t: string) => { void tools.type(t) }} onSubmit={(t: string) => { void tools.type(t).then(() => tools.go('next')) }} />, row(btn('next', 'Next', { kind: s.note.trim() || !must ? 'pri' : 'sec', id: 'hold-next' }), back)]
+    if (s.mode === 'note' && words) return card([h2(`${LABEL[s.hold.verb]}: ${to.name}`), dim(words.ask), ...write(words.must ? 'Your reason' : 'Optional', words.must)], { borderColor: 'text' })
+    if (s.mode === 'form' && ask) return card([h2(to.name), dim(`Question ${s.picks.length + 1} of ${form.length}`), ...lines(ask.ask), ...(s.own || !ask.options.length ? write('Your answer', true) : [<Box flexDirection="column" gap="sm" alignItems="flex-start">{[...ask.options, 'Something else'].map((o, n) => btn(`pick:${n}`, o, { id: `pick-${n}` }))}</Box>, row(back)])], { borderColor: 'text' })
+    return card([h2(to.title), T(to.name, { weight: 'semibold', color: 'text' }), ...to.says.map(a => <Box flexDirection="column">{lines(a)}</Box>), d.error ? T('Port is not answering now. You can confirm when it does.', { color: 'warning' }) : null, row(d.error ? null : btn('yes', to.yes, { kind: 'pri', id: 'hold-yes' }), btn('no', 'No, go back', { id: 'hold-no' }))], { borderColor: 'text' })
+  }
+
   // ---- one item
   // One button does the job, in Port. The rest help to decide.
-  const act = (it: Item, x: Detail | undefined, low = false) => { const url = webLink(d.region, d.orgId, 'item', it.id), id = low ? 'low' : 'act'
-    return row(out(url, portLabel(it, x), 'pri'), btn('c', 'Ask Claude', { hot: low ? undefined : 'c', id: `${id}-c` }), ...(low ? [] : [x?.pr ? out(x.pr, linkName(x.pr).split(', ')[0]!) : null, x?.link ? out(x.link.url, linkName(x.link.url, x.link.name)) : null, btn('y', 'Copy link', { hot: 'y', id: 'act-y', kind: 'quiet' })])) }
+  const act = (it: Item, x: Detail | undefined, low = false) => { const url = webLink(d.region, d.orgId, 'item', it.id), id = low ? 'low' : 'act', can = offers(d, it, x, view)
+    return row(...can.map((y, n) => btn(KEY[y], LABEL[y], { id: `${id}-${y}`, kind: n ? 'sec' : 'pri' })), out(url, can.length ? 'Open in Port' : portLabel(it, x), can.length ? 'sec' : 'pri'), btn('c', 'Ask Claude', { hot: low ? undefined : 'c', id: `${id}-c` }), ...(low ? [] : [x?.pr ? out(x.pr, linkName(x.pr).split(', ')[0]!) : null, x?.link ? out(x.link.url, linkName(x.link.url, x.link.name)) : null, btn('y', 'Copy link', { hot: 'y', id: 'act-y', kind: 'quiet' })])) }
   const itemPage = (it: Item) => {
     const x = det[it.id], line = d.lines.find(l => l.id === it.line), sit = situation(q, it, x), n = line?.stages.findIndex(y => y.id === it.stage) ?? -1
     const told = it.state === 'ask' && x ? [...x.runs].reverse().find(r => r.why) : undefined, part = (t: string, ...kids: any[]) => <Box flexDirection="column" gap="sm">{h2(t)}{kids}</Box>
@@ -145,12 +156,12 @@ export function App(El: any, h0: { d: Data; det: Record<string, Detail>; nav: Na
       return <Box flexGrow={1} flexShrink={1} minWidth={few ? 0 : 20} width={few ? '1%' : undefined}>{by.length ? <Button key={`s-${y.id}-${a.id}`} plain label={`${raw(y.title)}, ${raw(a.title)}: ${by.map(([z, i]) => `${i.length} ${STATE[z]![1].toLowerCase()}`).join(', ')}`} onPress={() => tools.go(`in:${y.id}:${a.id}`)}>{body}</Button> : body}</Box> }
     const numbers = [wait ? `Longest wait ${ago(wait, now)}` : '', y.done ? `${usd(avg(y))} average per finished item` : '', y.cap ? `${usd(y.cap)} monthly limit` : '', awayOf(y) ? `${count(awayOf(y), 'more item')} only in Port` : ''].filter(Boolean).join('  ·  ')
     return card([
-      <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap="sm"><Box flexDirection="row" gap="sm" alignItems="center">{h2(y.title)}</Box><Box flexDirection="row" gap="sm" alignItems="center">{T(d.missing.includes('items') ? `${y.max} slots` : `${heldOf(d, y)} slots in use`, { color: full ? 'warning' : 'inactive', weight: full ? 'semibold' : 'regular' })}<Link href={webLink(d.region, d.orgId, 'line', y.id)}><Text color="text" weight="medium" underline>Open in Port ↗</Text></Link></Box></Box>,
+      <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap="sm"><Box flexDirection="row" gap="sm" alignItems="center">{h2(y.title)}</Box><Box flexDirection="row" gap="sm" alignItems="center">{T(d.missing.includes('items') ? `${y.max} slots` : `${heldOf(d, y)} slots in use`, { color: full ? 'warning' : 'inactive', weight: full ? 'semibold' : 'regular' })}{lineOffers(d, y, view).map(z => btn(`hold:${y.id}`, LABEL[z], { id: `hold-${y.id}` }))}<Link href={webLink(d.region, d.orgId, 'line', y.id)}><Text color="text" weight="medium" underline>Open in Port ↗</Text></Link></Box></Box>,
       d.missing.includes('items') ? dim('You can’t see its work items.', { size: 'footnote' }) : null,
       numbers ? dim(numbers, { size: 'footnote' }) : null,
       shown.length ? <Box flexDirection="row" flexWrap={few ? 'nowrap' : 'wrap'} gap="sm" width="100%">{shown.map(cell)}</Box> : null,
       bare && shown.length ? dim(bare === 1 ? '1 stage has no work' : `${bare} stages have no work`, { size: 'footnote' }) : null,
-      off ? T(y.why ? (/^paused/i.test(y.why) ? y.why : `Paused: ${y.why}`) : 'Paused. Nothing new starts until someone resumes it in Port.', { color: 'warning', size: 'footnote' }) : null,
+      off ? T(y.why ? (/^paused/i.test(y.why) ? y.why : `Paused: ${y.why}`) : 'Paused. Nothing new starts until someone resumes it.', { color: 'warning', size: 'footnote' }) : null,
       full ? T(`${y.queued} queued. ${whyQueued(y, d.more.items).why}`, { color: 'warning', size: 'footnote' }) : null,
     ])
   }
@@ -159,6 +170,6 @@ export function App(El: any, h0: { d: Data; det: Record<string, Detail>; nav: Na
     <Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap="sm"><Box flexDirection="row" flexWrap="wrap" gap="md">{STATES.map(y => <Box flexDirection="row" gap="xs" alignItems="center">{icon(y, 12)}{dim({ waiting: 'Waiting for a review, check or merge', queued: 'Queued for a free slot' }[y] ?? STATE[y]![1], { size: 'footnote' })}</Box>)}</Box>{btn('s', `Sort: ${SORTS[s.sort % SORTS.length]!.name}`, { hot: 's' })}</Box>
     {!d.lines.length ? card([h3(d.missing.includes('lines') ? 'You can’t see factory lines here' : 'No factory lines yet'), dim(d.missing.includes('lines') ? 'Your Port role does not let you read them. A Port admin can allow it.' : 'Create your first line in Port and it shows up here.')]) : null}{near.map(lineCard)}{live.length > near.length ? dim(`${count(live.length - near.length, 'more line')} with work. Change the sort, or search for one in All work.`) : null}{idle.length ? dim(`${count(idle.length, 'line')} with no open work: ${cut(idle.map(l => l.line.title).join(', '), 1500)}`) : null}
   </Box> }
-  const body = s.tab === 2 ? lines() : s.read && v.it ? itemPage(v.it) : s.tab === 0 ? forYou() : allWork()
+  const body = s.hold || s.mode === 'gone' ? decision() : s.tab === 2 ? lines() : s.read && v.it ? itemPage(v.it) : s.tab === 0 ? forYou() : allWork()
   return <Box flexDirection="column" gap="lg" paddingX={wide ? 'xl' : 'md'} paddingY="md">{head}{body}{wide ? null : dim(`${cut(d.org, 28)}, ${who(d.me)}`, { size: 'footnote' })}</Box>
 }

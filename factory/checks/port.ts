@@ -69,7 +69,7 @@ function build(s: Spec) {
     identifier: s.id, title: s.title, team, createdAt: iso(made), updatedAt: updated,
     properties: {
       description: s.desc ?? `Invented request: ${s.title}`, state, source_system: s.source ? 'jira' : null, source_id: s.source ? s.id : null, source_url: s.source ?? null, closed_at: closed, outcome_reason: s.reason ?? null, assignee_id: owner, progress: s.progress ?? null, requested_by_id: by,
-      waiting_on_team_ids: responders.teams, waiting_on_user_ids: responders.users, waiting_since: since_, line_identifier: l.id, status_detail: state, lead_time_seconds: closed ? Math.round((age - wait) * 3600) : null, last_updated_period: 'This week', open_for_seconds: closed ? null : age * 3600,
+      waiting_on_team_ids: responders.teams, waiting_on_user_ids: responders.users, waiting_since: since_, status_detail: state, lead_time_seconds: closed ? Math.round((age - wait) * 3600) : null, last_updated_period: 'This week', open_for_seconds: closed ? null : age * 3600,
       human_interventions: sum('humanInterventions'), cost_usd: runs.length ? cost : null, work_seconds: sum('workSeconds'), wait_seconds: sum('waitSeconds'), pull_requests: prs, merged_pull_requests: closed ? prs : 0,
     } as Record<string, any>,
     relations: { latest_stage_run: ref(now?.identifier), stage: st ? ref(`${l.id}.${st.id}`, st.title) : null, factory_line: ref(l.id, l.title), intake_rule: null, waiting_on_teams: responders.teams.map(t => ref(t)), requested_by: ref(by), waiting_on_users: responders.users.map(u => ref(u)), assignee: ref(owner) } as Record<string, any>,
@@ -237,7 +237,8 @@ function person(w: World) {
 const fail = (doing: string, code: number, error: string, message: string, details = {}) => new Error(`Error ${doing}: Request failed with status code ${code}\n${JSON.stringify({ ok: false, error, message, details })}`)
 const DENIED: Partial<Record<Scenario, string>> = { nolines: '_factory_line', nostages: '_factory_stage', noruns: '_factory_stage_run', noitemsread: '_factory_work_item' }
 
-export function org(name: Scenario): { call(tool: string, args: any): Promise<any>; log: { tool: string; args: any }[]; now: number; me: string } {
+// writes: it also takes actions, and answers them as the real one does. lag: how many more times an item is read before a change shows.
+export function org(name: Scenario, o: { writes?: boolean; lag?: number } = {}): { call(tool: string, args: any): Promise<any>; log: { tool: string; args: any }[]; now: number; me: string } {
   const w = world(name), log: { tool: string; args: any }[] = [], built = w.items.map(build), day = iso(NOW - 90 * 24 * H), nil = name === 'bare'
   const kinds: Record<string, any[]> = {
     _factory_line: w.lines.map(l => ({ identifier: l.id, title: l.title, team: l.team ?? [], createdAt: day, updatedAt: day, properties: { description: null, stage_order: nil ? null : l.stages.map(s => s.id), max_running: nil ? null : l.max ?? 10, status: nil ? null : l.status ?? 'active', status_reason: l.why ?? null, show_in_task_form: true, line_monthly_spend_limit_usd: l.cap ?? null, work_item_spend_limit_usd: null, limit_mode: null }, relations: { stages: l.stages.map(s => ref(`${l.id}.${s.id}`, s.title)) } })),
@@ -284,7 +285,39 @@ export function org(name: Scenario): { call(tool: string, args: any): Promise<an
     if (!e) throw fail('simulating blueprint permissions', 404, 'not_found', `Entity with identifier "${a.entityIdentifier}" was not found`)
     return { mode: 'detail', hasAccess: may(e), checks: { ownedByTeamCheck: { passed: e.team.some((t: string) => teams.includes(t)), userTeams: teams, entityTeams: e.team } } }
   }
-  const tools: Record<string, (a: any) => any> = { describe_user_details: () => person(w), list_entities: list, get_work_item: a => item(a.work_item), simulate_blueprint_permissions: simulate }
+  // ---- actions. Port says ok at once, and shows the change a little later.
+  let late: { reads: number; run: () => void }[] = []
+  const later = (run: () => void) => { late.push({ reads: o.lag ?? 1, run }) }
+  const tick = () => { late = late.filter(l => (l.reads-- > 0 ? true : (l.run(), false))) }
+  const change = (i: number, more: Partial<Spec>, run?: string, mark?: any) => {
+    Object.assign(w.items[i]!, more, { wait: 0 }); const b = (built[i] = build(w.items[i]!)), r = run && b.detail.stageRuns.find(r => r.identifier === run)
+    if (r) { const c: any = r.checkpoints.find((c: any) => c.identifier === mark.identifier); c ? Object.assign(c, mark) : (r.checkpoints as any[]).push(mark) }
+    kinds._factory_work_item = built.map(b => b.entity); kinds._factory_stage_run = built.flatMap(b => b.runs)
+  }
+  const ended = (i: number, outcome: string, reason?: string): Ended[] => built[i]!.detail.stageRuns.map((r, n, all): Ended => [r.stage, n === all.length - 1 ? outcome : r.outcome!, n === all.length - 1 ? reason : r.outcomeReason ?? undefined, r.executor])
+  function decide(a: any) {
+    const { workItem, pendingInput: p } = item(a.work_item), i = w.items.findIndex(x => x.id === a.work_item), s = w.items[i]!, doing = 'deciding the work item'
+    if (!p) throw fail(doing, 409, 'not_awaiting_input', `Work item "${a.work_item}" is not waiting for a decision`)
+    if (late.length) throw fail(doing, 425, 'form_not_ready', 'The form is not ready yet')
+    if ((p.kind === 'question') !== ['answer', 'continue'].includes(a.decision)) throw fail(doing, 422, 'wrong_decision', `"${a.decision}" does not fit`)
+    const result = a.decision === 'approve' ? 'approved' : a.decision === 'reject' ? 'rejected' : a.decision === 'answer' && (Object.keys(a.fields ?? {}).length || a.notes) ? 'answered' : 'not_answered', note = a.notes ?? (a.fields ? JSON.stringify(a.fields) : null)
+    const stages = s.line.stages, next = stages[stages.findIndex(x => x.id === s.stage) + 1]
+    later(() => change(i, { state: 'running', ask: undefined, ...(result === 'approved' ? { ended: ended(i, 'success'), stage: next!.id } : result === 'rejected' ? { ended: ended(i, 'rejected', note ?? `${p.checkpoint} was rejected.`) } : {}) }, p.stageRun, { identifier: p.checkpoint, type: 'human_input', result, by: [w.me], at: iso(NOW), notes: note }))
+    return { ok: true, ignored: false, workItem }
+  }
+  function retry(a: any) {
+    const { workItem } = item(a.work_item), i = w.items.findIndex(x => x.id === a.work_item)
+    if (workItem.state !== 'failed') throw fail('retrying the work item', 409, 'not_failed', `Work item "${a.work_item}" has not failed`)
+    change(i, { ended: ended(i, 'failed'), state: 'running', reason: undefined })
+    return { ok: true, workItem: built[i]!.detail.workItem }
+  }
+  function upsert(a: any) {
+    const l = kinds._factory_line!.find(l => l.identifier === a.identifier)
+    if (!l) throw fail('upserting the factory line', 422, 'invalid_request', 'title is required to create a line')
+    Object.assign(l.properties, { status: a.status, status_reason: a.status === 'active' ? null : a.status_reason ?? null })
+    return { ok: true, created: false, line: { identifier: a.identifier } }
+  }
+  const tools: Record<string, (a: any) => any> = { ...(o.writes ? { decide_work_item: decide, retry_work_item: retry, upsert_factory_line: upsert } : {}), describe_user_details: () => person(w), list_entities: list, get_work_item: a => { tick(); return item(a.work_item) }, simulate_blueprint_permissions: simulate }
   return {
     log, now: NOW, me: w.me,
     async call(tool, args) {

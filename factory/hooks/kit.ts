@@ -1,5 +1,5 @@
 // Words, colours and small helpers. The colours are Port's product colours.
-import type { Data, Detail, Item, Line } from '../types'
+import type { Data, Detail, Hold, Item, Job, Line, Nav, Verb } from '../types'
 export const DARK = { bg: '#1E1C24', raised: '#29272F', hover: '#322F39', line: '#4A4851', text: '#DFDFDF', text2: '#C6C6C7', muted: '#A1A0A4', pri: '#FFFFFF', priFg: '#1E1C24', info: '#60B1F0', ok: '#73CA58', warn: '#EEC457', bad: '#ED785E', violet: '#8A90F8', ink: '#1E1C24' }
 export type Pal = typeof DARK
 export const LIGHT: Pal = { bg: '#FFFFFF', raised: '#EFEFF2', hover: '#E4E4EA', line: '#C4C4CE', text: '#1E1C24', text2: '#3A3843', muted: '#55535F', pri: '#1E1C24', priFg: '#FFFFFF', info: '#1A629F', ok: '#276B16', warn: '#7A5600', bad: '#A63A23', violet: '#4F55C9', ink: '#FFFFFF' }
@@ -14,6 +14,7 @@ export const STATES = ['ask', 'failed', 'running', 'waiting', 'queued']
 const WIDE = /[\u1100-\u115f\u231a\u231b\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4\u26c5\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757\u2795-\u2797\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/g
 export const clean = (s: string) => s.normalize('NFC').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\t/g, '  ').replace(/[\u200b-\u200f\u2060\ufeff\ufe00-\ufe0f\u0300-\u036f]|\ud83c[\udffb-\udfff]/g, '')
   .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/g, ' ').replace(/[\ue000-\uf8ff]/g, '▯')
+  .replace(/[\p{Cf}\u115f\u1160\u180b-\u180f\u2800\u3164\uffa0\u{e0100}-\u{e01ef}]/gu, '') // what nobody can see
   .replace(/\ud83c([\udde6-\uddff])/g, (_, c) => String.fromCharCode(c.charCodeAt(0) - 0xdde6 + 65)).replace(WIDE, '$&\u200b')
 // The longest start of s that fits n cells without splitting a wide character.
 export const chop = (s: string, n: number) => s.slice(0, n > 0 && n < s.length && (s[n] === '\u200b' || /[\ud800-\udbff]/.test(s[n - 1]!)) ? n - 1 : Math.max(0, n))
@@ -111,7 +112,7 @@ export const total = (d: Data) => `${d.items.length + d.hidden}${d.more.items ? 
 // What a very large factory leaves out, in one sentence. Empty when everything is here.
 export const leftOut = (d: Data): string => [d.hidden || d.more.items ? `Showing ${d.items.length} of ${d.more.items ? 'more than ' : ''}${d.items.length + d.hidden} open items, yours first. The rest are in Port.` : '',
   d.more.lines ? `Only the first ${d.lines.length} lines are shown.` : '', d.more.stages && !d.more.lines ? 'Some stage names could not be loaded.' : '', d.more.roles ? 'Some waiting items were not checked for your role.' : ''].filter(Boolean).join(' ')
-export const tips = (inApp: boolean) => ['“For you” lists what waits on you. “Lines” shows where all work is.', `${inApp ? 'Click' : 'Press enter on'} an item to read what is being asked.`, '“Ask Claude” prepares a question in the chat. You send it, and you decide in Port.']
+export const tips = (inApp: boolean, acts = false) => ['“For you” lists what waits on you. “Lines” shows where all work is.', `${inApp ? 'Click' : 'Press enter on'} an item to read what is being asked.`, '“Ask Claude” prepares a question in the chat. You send it, and you decide.', ...(acts ? ['Actions are on: you confirm each one before it goes to Port.'] : [])]
 // How full a line is. Without the items it is not known, and with a cut-off list it is at least this much.
 export const heldOf = (d: Data, l: Line) => (d.missing.includes('items') ? `${l.max}` : `${l.held}${d.more.items ? '+' : ''} of ${l.max}`)
 // How many of a line's items are in this state, with those that did not fit in the panel.
@@ -128,3 +129,50 @@ export const isLive = (l: Lane, d: Data) => d.missing.includes('items') || l.ite
 // Markdown from Port, for the app. Only a target that starts with http(s):// stays a link, a picture becomes a link, so nothing is loaded from elsewhere, and HTML is
 // shown as text. An invisible character breaks the rest, in code too: where code starts and ends can be faked.
 export const safeText = (t: string) => t.replace(/!(?=\[)/g, '!\u2060').replace(/\](?=[(:])(?!.[ \t\n]{0,9}<?https?:\/\/)/gi, ']\u2060').replace(/<(?=[a-z\/!?])(?!https?:\/\/)/gi, '<\u2060')
+
+// What a person wrote, without the characters nobody can see: what is sent is what was shown.
+export const seenOnly = (s: string) => s.replace(/[\p{Cf}\u115f\u1160\u180b-\u180f\u2800\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, '').replace(/[^\P{C}\n\t]/gu, ' ').trim()
+// Plain lines of at most w cells, for text that must be shown exactly as it is: no markdown, nothing left out.
+export const lay = (text: string, w0: number): string[] => clean(text).split('\n').flatMap(l => {
+  const w = Math.max(4, w0), out: string[] = []
+  while (l.length > w) { let q = chop(l, w) || l.slice(0, 2); const at = q.lastIndexOf(' '); if (at > w / 3 && l[q.length] !== ' ') q = q.slice(0, at + 1); out.push(q.trimEnd()); l = l.slice(q.length).replace(/^ /, '') }
+  return [...out, l]
+})
+
+// ---- actions
+// Approve, reject, answer and continue stay in Port until its tool can tie a decision to one stage run. This is the only switch.
+export const DECIDES: boolean = false
+export type May = { acts: boolean; jobs: Job[]; decides?: boolean }
+export const NONE: May = { acts: false, jobs: [] }
+// One try can ask more than once, so a job belongs to one checkpoint of one try.
+export const jobOf = (may: May, id: string, x: Detail | undefined) => [...(may.jobs ?? [])].reverse().find(j => j.id === id && j.run === (x?.run ?? '') && j.cp === (x?.ask?.cp ?? ''))
+// What this person can do here with an item. Port has the last word; what is known to be refused is not offered.
+export function offers(d: Data, i: Item | undefined, x: Detail | undefined, may: May): Verb[] {
+  if (!may.acts || d.error || !i || !x || x.error || !x.run || x.ver !== i.ver) return []
+  const job = jobOf(may, i.id, x)
+  if (job && job.state !== 'refused') return [] // it was sent for this try: never a second time
+  if (i.state === 'failed') return x.canUpdate === false || x.spent ? [] : ['retry']
+  if (!(may.decides ?? DECIDES) || i.state !== 'ask' || !x.ask?.cp || x.canAnswer === false) return []
+  if (x.ask.kind === 'question') return x.ask.form ? ['answer', 'continue'] : ['continue']
+  return x.ask.kind === 'approval' ? [...(x.ask.whole ? ['approve' as const] : []), 'reject'] : []
+}
+export const lineOffers = (d: Data, l: Line | undefined, may: May): Verb[] => !may.acts || d.error || !l || (may.jobs ?? []).some(j => j.id === l.id && !j.run && j.state === 'sending') ? [] : l.status === 'paused' ? ['resume'] : l.status === 'active' ? ['pause'] : []
+export const badge = (acts: boolean) => (acts ? 'Beta, actions on' : 'Read-only beta')
+export const LABEL: Record<Verb, string> = { approve: 'Approve', reject: 'Reject', answer: 'Answer', continue: 'Continue without', retry: 'Retry', pause: 'Pause line', resume: 'Resume line' }
+export const KEY: Record<Verb, string> = { approve: 'a', reject: 'r', answer: 'a', continue: 'w', retry: 'r', pause: 'p', resume: 'p' }
+export const WORDS: Partial<Record<Verb, { ask: string; must: boolean; most: number }>> = {
+  reject: { ask: 'What has to change? The next try works from this.', must: true, most: 4000 }, retry: { ask: 'What should the next try do differently? You can leave this empty.', must: false, most: 4000 }, pause: { ask: 'Why? People who see the line can read this. You can leave it empty.', must: false, most: 500 },
+}
+// The last screen before something is sent: what it is, on what, and what follows.
+export function plan(h: Hold, n: Nav, d: Data, x: Detail | undefined): { title: string; name: string; says: string[]; yes: string } {
+  const i = d.items.find(q => q.id === h.id), l = d.lines.find(q => q.id === h.id), words = n.note.trim(), name = i?.title ?? l?.title ?? h.id
+  switch (h.verb) {
+    case 'approve': return { title: 'Approve this?', name, says: [x?.ask?.yes ?? ''], yes: 'Yes, approve' }
+    case 'reject': return { title: 'Reject this?', name, says: [x?.ask?.no ?? '', `Your reason: ${words}`], yes: 'Yes, reject' }
+    case 'answer': return { title: 'Send these answers?', name, says: (x?.ask?.form ?? []).map((q, m) => `${q.n}. ${q.ask}\n${n.picks[m]?.text ?? ''}`), yes: 'Yes, send' }
+    case 'continue': return { title: 'Continue without answering?', name, says: ['The work goes on with its own assumptions, and is told not to ask this again.'], yes: 'Yes, continue' }
+    case 'retry': return { title: `Retry${i?.stageTitle ? ` “${i.stageTitle}”` : ''}?`, name, says: [`A new try starts now.${agent({ who: x?.exec ?? '' }) ? ' An agent does this stage, so it can cost money.' : ''}`, words ? `Your note for it: ${words}` : ''].filter(Boolean), yes: 'Yes, retry' }
+    case 'pause': return { title: 'Pause this line?', name, says: ['Nothing new starts until someone resumes it. Work that is running goes on.', words ? `Your reason: ${words}` : ''].filter(Boolean), yes: 'Yes, pause' }
+    case 'resume': return { title: 'Resume this line?', name, says: [`${l?.queued ? `${count(l.queued, 'queued item')} can start` : 'New work can start'}, as far as there are free slots. Agents that start can cost money.`], yes: 'Yes, resume' }
+  }
+}

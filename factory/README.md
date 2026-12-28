@@ -2,7 +2,7 @@
 
 See your Port factory lines, and what waits on you, without leaving Claude Code. Type `/factory` and a panel opens beside your chat.
 
-This is a **read-only beta**. The panel shows your factory and links to Port. You approve, answer and fix things in Port.
+This is a **beta**, and it is **read-only until you turn actions on**. The panel shows your factory and links to Port. You approve and answer in Port.
 
 ## What it shows
 
@@ -64,6 +64,7 @@ The panel continues by itself once you are connected. If it does not, choose **I
 | `/factory light` or `/factory dark` | Change the colours in the terminal. Your choice is remembered. The desktop app uses its own colours |
 | `/factory eu` or `/factory us` | Switch region |
 | `/factory quiet` or `/factory remind` | Turn the reminders off or on |
+| `/factory actions on` or `/factory actions off` | Allow the panel to change things in Port, or only read again. See [Actions](#actions) |
 | `/factory help` | See the first-time tips again |
 
 You can click everything you see. In the terminal, you can also use keys:
@@ -81,9 +82,29 @@ You can click everything you see. In the terminal, you can also use keys:
 | `/` | Search all open work |
 | `d` | On All work, show only what has waited over 2 days |
 | `s` | On Lines, change the order |
+| `r` | With actions on: retry a failed item |
+| `p` | With actions on, on Lines: pause or resume the line |
 | `g` | Refresh |
 | `f` | Full window |
 | `?` | Help |
+
+## Actions
+
+Actions are off until you type `/factory actions on`. Your choice is remembered on this computer. You can then:
+
+- **Retry** a failed item, with a note for the next try if you want.
+- **Pause** or **resume** a factory line.
+
+How it works:
+
+- The panel shows what will happen and asks you to confirm. Only then is it sent.
+- It checks Port again just before it sends. If the item, its text, its form or the person signed in is not the same any more, nothing is sent. A gap of about a second remains between that check and the action.
+- Each action is sent once and never repeated by itself. If Port does not confirm it, the panel says so. Check it in Port before you try again.
+- Port decides what you are allowed to do, as always.
+
+While actions are on, Claude Code also asks you first when Claude wants to decide, cancel or delete a work item, or answer a waiting form in Port, even if you allowed that tool before. It does not cover Claude's other Port tools, such as retrying an item or changing a line, or anything that reaches Port in another way. Your Port permissions are what protects your factory.
+
+You approve, reject and answer in Port: the panel links you there.
 
 ## Reminders
 
@@ -92,22 +113,24 @@ One line above the prompt tells you when a decision or a failed item in Port wai
 ## Privacy
 
 **What the panel does**
-- It only reads from Port. It uses four read tools (`describe_user_details`, `list_entities`, `get_work_item` and `simulate_blueprint_permissions`) and refuses any other.
+- To show your factory, it uses four read tools (`describe_user_details`, `list_entities`, `get_work_item` and `simulate_blueprint_permissions`). With actions off, it refuses any other.
+- With actions on, it can also use `retry_work_item`, and `upsert_factory_line` to change only the status of a line and the reason. It uses them only after you confirm.
 - It sends data only to Port, and you see only what your Port permissions allow.
-- It saves only your choices on your computer: region, colours, reminders, and whether you have seen the tips.
+- It saves only your choices on your computer: region, colours, reminders, actions on or off, and whether you have seen the tips.
 - When you are signed in to Port, it looks for items that wait for you when a session starts and every 5 minutes, and every minute while the panel is open. The checks in the background stop if you cannot see factory work items, and when you type `/factory quiet`.
 
 **What to know**
-- **The panel is read-only. The Port connection is not.** The plugin includes Port's normal connection, so Claude itself can change things in Port if you ask it to, with Claude Code's usual permission prompts.
+- **With actions off the panel only reads. The Port connection can do more.** The plugin includes Port's normal connection, so Claude itself can change things in Port if you ask it to, with Claude Code's usual permission prompts.
 - **Ask Claude shares the item with Claude.** The question contains only the item's ID. When you send it, Claude reads the item from Port, so its content goes to the model.
 - Claude Code may save a very large answer from Port to a file on your computer.
-- Other plugins you have installed can read this plugin's session data, including what it loaded from Port.
+- Other plugins you have installed can read and change this plugin's session data, including what it loaded from Port. Install only plugins you trust.
 
 See also [Port's privacy policy](https://www.port.io/legal/privacy-policy).
 
 ## Limits
 
-- You cannot approve, answer, retry or create anything from the panel. Use the link to Port.
+- In the terminal, a paste goes to the chat, not to the panel: type a reason or a note. In the desktop app you can paste.
+- You cannot approve, reject, answer, cancel or create anything from the panel. Use the link to Port.
 - Only Port's own EU and US addresses work, not a proxy or another address.
 - In the desktop app, only web links in a text from Port can be clicked, and pictures are shown as links. Code copied from the panel can contain an invisible character: copy it from Port instead.
 - In very large organizations, not everything is loaded. The panel then says how many are shown, and lists yours first.

@@ -7,10 +7,10 @@ const flat = (kids: any[]) => kids.flat(9).filter(x => x !== null && x !== undef
 const NAMES = ['Box', 'Text', 'Button', 'Svg', 'Input', 'Markdown', 'Link']
 export const El: any = Object.fromEntries(NAMES.map(n => [n, (p: any) => ({ n, ...p })]))
 const { default: Screen } = await import('../hooks/screen'), { App } = await import('../hooks/app'), { Setup } = await import('../hooks/setup')
-const { START, step } = await import('../hooks/step'), { fillRoles, loadAll, readItem, squeeze } = await import('../hooks/load')
+const { START, click, step } = await import('../hooks/step'), { fillRoles, loadAll, readItem, squeeze } = await import('../hooks/load')
 Date.now = () => NOW + 1000
 export type Full = { data: Data; details: Record<string, Detail> }
-const VIEW = { light: false, full: false, shown: true, tips: false, note: '' }
+const VIEW = { light: false, full: false, shown: true, tips: false, note: '', acts: false, jobs: [] }
 export async function full(name: Scenario): Promise<Full> {
   const { call } = org(name), cache = new Map(), got: any = await loadAll(call, { server: 'port', region: name === 'us' ? 'us' : 'eu' }, NOW, cache)
   if (!got.data) throw new Error(name + ' has nothing to draw')
@@ -62,7 +62,7 @@ export function walk(tree: any): Tree {
 }
 export function app(cols: number, f: Full, view: any = {}) {
   let s: Nav = { ...START }; const acts: any[] = []
-  const draw = () => walk(App(El, { d: f.data, det: f.details, nav: s, view: { ...VIEW, ...view }, cols, now: NOW + 30000 }, { go: async k => { const r = step(s, k, f.data, f.details, 0); s = r.s; if (r.act) acts.push(r.act) }, find: async q => { s = { ...s, tab: 1, q, sel: '', read: false } } }))
+  const draw = () => walk(App(El, { d: f.data, det: f.details, nav: s, view: { ...VIEW, ...view }, cols, now: NOW + 30000 }, { go: async k => { const r = step(click(s, k), k, f.data, f.details, 0, { ...VIEW, ...view }); s = r.s; if (r.act) acts.push(r.act) }, find: async q => { s = { ...s, tab: 1, q, sel: '', read: false } }, type: async t => { s = { ...s, note: t } } }))
   return { draw, acts, get s() { return s }, click(k: string) { const p = draw().press[k]; if (!p) throw new Error(`no button ${k} in ${Object.keys(draw().press).slice(0, 30)}`); p(); return draw() } }
 }
 export const setup = (g: Gate, inApp: boolean, pressed: string[] = [], light = false) => walk(Setup(El, g, { inApp, light, note: '', press: (k: string) => { pressed.push(k) } }))
