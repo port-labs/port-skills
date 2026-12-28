@@ -24,7 +24,7 @@ function world(on: any, o: { links?: Partial<Links>; org?: any; store?: Record<s
     if (w.answer) return { value: w.answer }
     try {
       let text = JSON.stringify(await from.call(e.tool, e.args ?? {}))
-      if (w.big && e.tool === 'list_entities') { const n = Object.keys(w.files).length, path = ['C:\\Users\\Dana Doe\\.claude\\projects\\x\\tool-results\\mcp-port-list_entities-', '/home/dana/.claude/projects/x/tool-results/mcp-port-list_entities-'][n % 2] + n + '.txt'; w.files[path] = text; text = `Output too large (70KB). Full output saved to: ${path}\n\nPreview` }
+      if (w.big && e.tool === 'list_entities') { const n = Object.keys(w.files).length, path = ['C:\\Users\\Dana Doe\\.claude\\projects\\x\\tool-results\\mcp-port-list_entities-', '/home/dana/.claude/projects/x/tool-results/mcp-port-list_entities-', '/home/dana/.claude/projects/x/tool-results/toolu_plugin_36ede'][n % 3] + n + '.txt'; w.files[path] = text; text = `${n % 3 === 2 ? '<persisted-output>\n' : ''}Output too large (70KB). Full output saved to: ${path}\n\nPreview` }
       return { value: { content: [{ type: 'text', text }] } }
     } catch (err: any) { return { value: { isError: true, content: [{ type: 'text', text: err.message }] } } }
   })
@@ -205,7 +205,7 @@ test('remind never shows numbers from while it was quiet', async ($, on) => {
   w.org = org('down'); await $.command.run({ command: 'factory', args: 'remind' }); await w.clock.settle(); expect(await line($)).toBe('engine')
 })
 
-for (const [what, isError, path] of [['an error', true, '/home/dana/.claude/projects/x/tool-results/mcp-port-list_entities-1.txt'], ['an answer', false, '//host/projects/x/tool-results/mcp-1.txt'], ['an answer', false, '\\\\host\\projects\\x\\tool-results\\mcp-1.txt'], ['an answer', false, '/home/dana/secrets.json'], ['an answer', false, '/projects/x/tool-results/mcp-a/../../secrets.json'], ['an answer', false, '/projects/x/tool-results/mcp-a\\..\\secrets.json']] as const) test(`${what} that names ${path}: no file is read`, async ($, on) => {
+for (const [what, isError, path] of [['an error', true, '/home/dana/.claude/projects/x/tool-results/mcp-port-list_entities-1.txt'], ['an answer', false, '//host/projects/x/tool-results/mcp-1.txt'], ['an answer', false, '\\\\host\\projects\\x\\tool-results\\mcp-1.txt'], ['an answer', false, '/home/dana/secrets.json'], ['an answer', false, '/home/dana/.claude/projects/x/tool-results/toolu_other.txt'], ['an error', true, '/home/dana/.claude/projects/x/tool-results/toolu_plugin_1.txt'], ['an answer', false, '/projects/x/tool-results/mcp-a/../../secrets.json'], ['an answer', false, '/projects/x/tool-results/mcp-a\\..\\secrets.json']] as const) test(`${what} that names ${path}: no file is read`, async ($, on) => {
   const w = world(on); w.answer = { isError, content: [{ type: 'text', text: `No item called "saved to: ${path}"` }] }; w.files = { 'secrets.json': '{"key":"TOP-SECRET"}', '-1.txt': '{"key":"TOP-SECRET"}' }
   const ui = await begin($, w); expect(w.read).toEqual([]); expect(await words(ui)).not.toContain('TOP-SECRET'); await ui.unmount()
 })

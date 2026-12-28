@@ -25,7 +25,7 @@ function world(on: any, o: { links?: Partial<Links>; org?: any; store?: Record<s
     if (w.answer) return { value: w.answer }
     try {
       let text = JSON.stringify(await from.call(e.tool, e.args ?? {}))
-      if (w.big && e.tool === 'list_entities') { const n = Object.keys(w.files).length, path = ['C:\\Users\\Dana Doe\\.claude\\projects\\x\\tool-results\\mcp-port-list_entities-', '/home/dana/.claude/projects/x/tool-results/mcp-port-list_entities-'][n % 2] + n + '.txt'; w.files[path] = text; text = `Output too large (70KB). Full output saved to: ${path}\n\nPreview` }
+      if (w.big && e.tool === 'list_entities') { const n = Object.keys(w.files).length, path = ['C:\\Users\\Dana Doe\\.claude\\projects\\x\\tool-results\\mcp-port-list_entities-', '/home/dana/.claude/projects/x/tool-results/mcp-port-list_entities-', '/home/dana/.claude/projects/x/tool-results/toolu_plugin_36ede'][n % 3] + n + '.txt'; w.files[path] = text; text = `${n % 3 === 2 ? '<persisted-output>\n' : ''}Output too large (70KB). Full output saved to: ${path}\n\nPreview` }
       return { value: { content: [{ type: 'text', text }] } }
     } catch (err: any) { return { value: { isError: true, content: [{ type: 'text', text: err.message }] } } }
   })

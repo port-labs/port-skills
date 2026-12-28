@@ -27,8 +27,8 @@ const port = ($: any, server: string): Call => onlyReads(raw($, server))
 const raw = ($: any, server: string): Call => async (tool, args) => {
   const r = await $.mcp.call(server, tool, args)
   let text = (r.content ?? []).map((c: any) => c.text ?? '').join('')
-  // A large answer comes back as a preview and the path of a file that Claude Code saved. Only such a file is read: Port's own words can name any path, also one on another computer.
-  const saved = !r.isError && !/^\s*[\[{]/.test(text) && /saved to:? ((?:\/|[A-Za-z]:[\\/])(?![\\/])[^\n]+?[\\/]projects[\\/][^\n]+?[\\/]tool-results[\\/]mcp-[^\\/\n]+?\.(?:txt|json))(?=[\s.]|$)/.exec(text.slice(0, 2000))
+  // A large answer comes back as a preview and the path of a file that Claude Code saved, under one of two names by its size. Only such a file is read: Port's own words can name any path, also one on another computer.
+  const saved = !r.isError && !/^\s*[\[{]/.test(text) && /saved to:? ((?:\/|[A-Za-z]:[\\/])(?![\\/])[^\n]+?[\\/]projects[\\/][^\n]+?[\\/]tool-results[\\/](?:mcp-|toolu_plugin_)[^\\/\n]+?\.(?:txt|json))(?=[\s.]|$)/.exec(text.slice(0, 2000))
   if (saved && !/(^|[\\/])\.\.([\\/]|$)/.test(saved[1]!)) { const f = await $.fs.read(saved[1]); text = typeof f === 'string' ? f : f.text }
   if (r.isError || !/^\s*[\[{]/.test(text)) throw new Error(text.slice(0, 600) || 'Port gave no answer')
   return JSON.parse(text)
