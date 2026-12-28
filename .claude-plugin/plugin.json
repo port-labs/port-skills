@@ -23,5 +23,7 @@
   "privacyPolicyUrl": "https://www.port.io/legal/privacy-policy",
   "termsOfServiceUrl": "https://www.port.io/legal/master-services-agreement",
   "supportUrl": "https://www.port.io/support",
-  "documentationUrl": "https://docs.port.io"
+  "documentationUrl": "https://docs.port.io",
+  "hooks": "./factory/hooks/hooks.json",
+  "types": "./factory/types/index.d.ts"
 }

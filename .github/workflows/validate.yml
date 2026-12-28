@@ -7,6 +7,7 @@ on:
       - 'skills/**'
       - '.claude/skills/**'
       - '.claude-plugin/**'
+      - 'factory/**'
       - '.mcp.json'
   push:
     branches: [main]
@@ -14,6 +15,7 @@ on:
       - 'skills/**'
       - '.claude/skills/**'
       - '.claude-plugin/**'
+      - 'factory/**'
       - '.mcp.json'
 
 jobs:

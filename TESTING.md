@@ -56,6 +56,15 @@ Once loaded, check each component:
   session. For anything else (`.mcp.json`, hooks, agents), run
   `/reload-plugins` to pick up the change without restarting.
 
+## Check the factory panel
+
+```bash
+factory/checks/run.sh
+```
+
+It needs [Bun](https://bun.sh) and Claude Code 2.1.340 or later, and uses a
+pretend Port with invented data, so no sign-in. CI runs the same checks.
+
 ## Run the repo's own checks
 
 ```bash

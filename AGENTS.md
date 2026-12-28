@@ -34,4 +34,9 @@ relevant `skills/*/SKILL.md` instead of this file.
   commit the resulting `README.md` diff. CI re-checks both.
 - Don't hand-bump `.claude-plugin/plugin.json`'s `version`. CI does that
   automatically (and tags a release) on every merge to `main` that touches
-  `skills/`, `.claude/skills/`, `.claude-plugin/`, or `.mcp.json`.
+  `skills/`, `.claude/skills/`, `.claude-plugin/`, `factory/`, or `.mcp.json`.
+- `factory/` is the `/factory` panel, for Claude Code only. It only reads from
+  Port: keep it that way. Run `factory/checks/run.sh` after a change (needs Bun
+  and Claude Code). Keep `hooks/` out of the repo root, where the Copilot and
+  Devin plugins look for hooks, and don't add `engines` to `plugin.json`: it
+  would take the skills away from people on an older Claude Code.
