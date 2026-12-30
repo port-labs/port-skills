@@ -1,7 +1,7 @@
 # Integration actions
 
 An `INTEGRATION_ACTION` node runs an action through an integration installed in the Port organization, which brings the integration's credentials and status reporting with it.
-Jira, Linear, PagerDuty, GitHub, GitLab, Azure DevOps, Claude managed agents, Cursor cloud agents and Devin are supported.
+Jira, Linear, PagerDuty, GitHub, GitLab, Azure DevOps, Claude managed agents, Cursor cloud agents, GitHub Copilot and Devin are supported.
 A GitHub workflow is dispatched with this node type, the one node type for every GitHub step.
 Each provider's actions sit in their own file, linked from the table below; read the file for the provider the node calls.
 
@@ -23,6 +23,7 @@ Each provider's actions sit in their own file, linked from the table below; read
 | Azure DevOps | `azure-devops` | [integration-azure-devops.md](integration-azure-devops.md) |
 | Claude managed agents | `claude-managed-agents` | [integration-claude-agents.md](integration-claude-agents.md) |
 | Cursor cloud agents | `cursor-cloud-agents` | [integration-cursor.md](integration-cursor.md) |
+| GitHub Copilot | `github-copilot` | [integration-github-copilot.md](integration-github-copilot.md) |
 | Devin | `devin` | [integration-devin.md](integration-devin.md) |
 
 Each provider has its own `integrationInvocationType` values, so take the value from that provider's file; Linear's `add_issue_comment`, for example, is a Linear action, and Jira's comment action is `add_comment`.
