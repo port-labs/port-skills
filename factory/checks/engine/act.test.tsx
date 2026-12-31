@@ -1,6 +1,6 @@
 // Actions on the real engine: what goes to Port, and what must not. run.sh runs this twice: as released, and with DECIDES
 // switched on in the copy.
-import { expect, test } from 'claude-code/testing';
+import { expect } from 'claude-code/testing';
 import { org } from './port';
 import { DECIDES } from './actions';
 import {
@@ -29,6 +29,7 @@ import {
 	runFactory,
 	startSession,
 	terminalText,
+	test,
 	type,
 	withTool,
 } from './world';

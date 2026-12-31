@@ -1,6 +1,6 @@
 // Opening and using the panel, on the real engine with a pretend Port, clock and disk. Actions, reminders and changes of
 // connection have files of their own.
-import { expect, test } from 'claude-code/testing';
+import { expect } from 'claude-code/testing';
 import { org } from './port';
 import {
 	AFTER_WAKING,
@@ -24,6 +24,7 @@ import {
 	startSession,
 	startSessionWithoutScreen,
 	terminalText,
+	test,
 	type,
 	withTool,
 } from './world';

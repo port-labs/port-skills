@@ -1,5 +1,5 @@
 // Signing out, someone else signing in, /clear, and connections that fail: what may stay on screen, and what may not.
-import { expect, test } from 'claude-code/testing';
+import { expect } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 import { org } from './port';
 import {
@@ -25,6 +25,7 @@ import {
 	press,
 	runCommand,
 	startAndCheckPort,
+	test,
 	withTool,
 } from './world';
 import type { World } from './world';
@@ -101,7 +102,7 @@ test('signed out on a screen that names the person: the name goes', async ($, on
 	expect(await appText(panel)).toContain('dana@acme.example');
 
 	await closePanel($);
-	world.organization = org('hang');
+	const answers = holdAnswers(world);
 	await changePortState($, world, 'needs-auth');
 	// Port hangs, so there is nothing to wait for but the clock.
 	await runCommand($, 'factory');
@@ -109,6 +110,7 @@ test('signed out on a screen that names the person: the name goes', async ($, on
 	const text = await appText(panel);
 	expect(text).not.toContain('dana@acme.example');
 	expect(text).toContain('slow to answer');
+	await answers.release();
 	await panel.unmount();
 });
 

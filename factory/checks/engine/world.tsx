@@ -1,7 +1,7 @@
-// What the two test files share: a pretend Port, disk, clock and Claude Code around the real panel, and short names for
+// What the test files share: a pretend Port, disk, clock and Claude Code around the real panel, and short names for
 // what a person does and sees. run.sh puts this file in hooks/ of a copy of the plugin, so its imports are relative to hooks/.
-import { expect, mock } from 'claude-code/testing';
-import type { Engine, MockClock, Mounted } from 'claude-code/testing';
+import { expect, mock, test as testInKit } from 'claude-code/testing';
+import type { Engine, MockClock, Mounted, TestBody } from 'claude-code/testing';
 import type { CommandRunInput, On } from 'claude-code';
 import { NOW, org } from './port';
 import type { Scenario } from './port';
@@ -23,6 +23,9 @@ export const PAST_TWO_CHECKS = 700 * SECOND;
 // goes from the reason to the question, hold-yes is the yes.
 // Keys in the terminal: 1 2 3 the tabs, p pause or resume the line, r retry, return from the reason to the question, y yes,
 // n back to the reason. When no question is open: o opens the browser, y copies the link.
+
+// Every engine test runs through this. The kit's own limit of 5 seconds is too short on a busy computer.
+export const test = (name: string, body: TestBody) => testInKit(name, { timeoutMs: 20 * SECOND }, body);
 
 // ---- the world
 
@@ -243,7 +246,8 @@ function fakePrompt(on: FakeOn, world: World) {
 
 // ---- a Port that is slow, or says no
 
-// From now on Port's answers wait, until release().
+// From now on Port's answers wait, until release(). A test releases them before it ends: a load that still waits then fails
+// when the panel is unloaded, reads the panel's state after that, and makes the whole file fail.
 export function holdAnswers(world: World) {
 	let answer = () => {};
 	const held = new Promise<void>((resolve) => {

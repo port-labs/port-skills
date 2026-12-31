@@ -1,5 +1,5 @@
 // The line above the prompt: when it shows, and how to turn it off.
-import { expect, test } from 'claude-code/testing';
+import { expect } from 'claude-code/testing';
 import { org } from './port';
 import {
 	MINUTE,
@@ -15,6 +15,7 @@ import {
 	runFactory,
 	startAndCheckPort,
 	startSession,
+	test,
 } from './world';
 
 // ---- when it shows
