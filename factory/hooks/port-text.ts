@@ -47,6 +47,12 @@ const readableStep = (step: string) =>
 		.replace(/^Required checks: pending/, 'Required checks still running')
 		.replace(/^in merge queue/, 'In the merge queue');
 
+// The name of something that a stage hands over: "test_results" becomes "Test results".
+export function readableLabel(key: string): string {
+	const words = tidy(key, 40).replace(/[_-]+/g, ' ').trim();
+	return words ? words[0]!.toUpperCase() + words.slice(1) : 'Result';
+}
+
 export const isSameText = (value: unknown, text: string) => String(value ?? '').toLowerCase() === text.toLowerCase();
 
 // Port allows no spaces and no control characters in an identifier. One that has them could break the drawing, so it is left

@@ -1,9 +1,11 @@
-// Turns Port's lists into what the panel shows. It only reads (send.ts is the one file that changes something), and knows
-// nothing about Claude Code: `call` is one Port tool call.
-import type { Data, Gate, Item, Line, Part, Region, Scope } from '../types';
-import { isSafeId, isSameText, readProblem, readableProgress, shortName, tidy, titleOrId } from './port-text';
-import { STATE } from './theme';
+// Reads Port's lists for the panel: which Port, what is asked of it, and what it means when Port does not answer. It only
+// reads (send.ts is the one file that changes something), and knows nothing about Claude Code: `call` is one Port tool call.
+import type { Data, Gate, Item, Part, Region, Scope } from '../types';
+import { isWithoutNames, itemsWithoutNames, keepWhatFits, longestWaitFirst, toItems, toLines } from './port-lists';
+import type { Entity } from './port-lists';
+import { isSafeId, isSameText, readProblem, shortName, tidy, titleOrId } from './port-text';
 
+// ---- calls to Port
 // Loading and looking never change anything, because nothing outside this list is called for them.
 export const READS: ReadonlySet<string> = new Set([
 	'describe_user_details',
@@ -18,65 +20,67 @@ export const onlyReads =
 		if (!READS.has(tool)) throw new Error(`${tool} is not a read`);
 		return call(tool, args);
 	};
-// The roles that may answer an item, by item and version, so each one is read once.
-export type RoleCache = Map<string, string[]>;
-type Connected = { isConnected: true; server: string } | { isConnected: false; reason: string; message: string };
 
-// Which Port to read. A person has one of them, rarely both, and at first neither.
-export function pick(links: Record<Region, Connected>, saved?: Region): Scope | Gate {
-	const at = (region: Region): Scope | null => {
-		const l = links[region];
-		return l.isConnected ? { server: l.server, region } : null;
-	};
-	const eu = at('eu'),
-		us = at('us'),
-		other: Region = saved === 'eu' ? 'us' : 'eu',
-		why = (r: Region) => {
-			const l = links[r];
-			return l.isConnected ? '' : l.reason;
-		};
-	if (saved) {
-		const s = at(saved);
-		if (s) return s;
-		const more = at(other) ? { other } : {};
-		if (why(saved) === 'auth') return { kind: 'signin', region: saved, ...more };
-		return {
-			kind: why(saved) === 'failed' ? 'down' : 'blocked',
-			region: saved,
-			message: tidy((links[saved] as any).message, 200),
-			...more,
-		};
-	}
-	if (eu && us) return { kind: 'choose' };
-	if (eu || us) return (eu ?? us)!;
-	if (why('eu') === 'auth' || why('us') === 'auth') return { kind: 'region' };
+// ---- which Port
+type Connection = { isConnected: true; server: string } | { isConnected: false; reason: string; message: string };
+
+// Which Port to read. A person has one of them, rarely both, and at first neither. saved: the one they chose before.
+export function pick(links: Record<Region, Connection>, saved?: Region): Scope | Gate {
+	if (saved) return pickSaved(links, saved);
+	const { eu, us } = links;
+	if (eu.isConnected && us.isConnected) return { kind: 'choose' };
+	if (eu.isConnected) return { server: eu.server, region: 'eu' };
+	if (us.isConnected) return { server: us.server, region: 'us' };
+
+	const reasons = [eu.reason, us.reason];
+	if (reasons.includes('auth')) return { kind: 'region' };
+	return { kind: reasons.includes('failed') ? 'down' : 'blocked', message: tidy(eu.message, 200) };
+}
+
+function pickSaved(links: Record<Region, Connection>, saved: Region): Scope | Gate {
+	const link = links[saved];
+	if (link.isConnected) return { server: link.server, region: saved };
+
+	const other: Region = saved === 'eu' ? 'us' : 'eu';
+	const alternative = links[other].isConnected ? { other } : {};
+	if (link.reason === 'auth') return { kind: 'signin', region: saved, ...alternative };
 	return {
-		kind: why('eu') === 'failed' || why('us') === 'failed' ? 'down' : 'blocked',
-		message: tidy((links.eu as any).message, 200),
+		kind: link.reason === 'failed' ? 'down' : 'blocked',
+		region: saved,
+		message: tidy(link.message, 200),
+		...alternative,
 	};
 }
 
-const inState = (value: string[], ...more: unknown[]) => ({
-	combinator: 'and',
-	rules: [{ property: 'state', operator: 'in', value }, ...more],
-});
-const list = async (
-	call: Call,
-	blueprint: string,
-	limit: number,
-	include: string[],
-	states?: string[],
-	...more: unknown[]
-) => {
-	const r = await call('list_entities', {
-		blueprintIdentifier: `_factory_${blueprint}`,
-		limit,
-		include,
-		...(states ? { query: inState(states, ...more) } : {}),
-	});
-	return { ...r, entities: r.entities.filter((x: any) => isSafeId(x.identifier)) };
-};
-const FIELDS = [
+// ---- who is signed in
+// roles: null when Port did not say.
+type Person = { email: string; teams: string[]; roles: string[] | null; org: string; orgId: string };
+
+async function whoami(call: Call): Promise<Person> {
+	const { connectedUser: user, organization } = await call('describe_user_details', {});
+	if (!user?.email || !organization?.id) throw new Error('Port did not say who is signed in.');
+	return {
+		email: user.email,
+		teams: user.teamsIdentifiers ?? [],
+		roles: Array.isArray(user.roles) ? roleNamesIn(user.roles, organization.id) : null,
+		org: titleOrId(organization.name, organization.id, 80),
+		orgId: organization.id,
+	};
+}
+
+// Port lists the person's roles in all their organizations. Only those in this one count.
+const roleNamesIn = (roles: any[], orgId: string): string[] =>
+	roles.filter((role) => !role.orgId || role.orgId === orgId).map((role) => String(role.name));
+
+// Whose data it is: Data.key.
+const keyOf = (on: Scope, me: Person) => `${on.server}|${me.orgId}|${me.email}`;
+
+// ---- the lists
+type EntityList = { entities: Entity[]; hasMoreEntities?: boolean };
+// ownItemsNotRead: there are more items than Port returns, and the question for this person's own failed.
+type OpenItems = EntityList & { ownItemsNotRead?: boolean };
+
+const ITEM_FIELDS = [
 	'$identifier',
 	'$title',
 	'$createdAt',
@@ -94,232 +98,97 @@ const FIELDS = [
 	'outcome_reason',
 	'cost_usd',
 ];
-const LIVE = ['queued', 'running', 'awaiting_input', 'failed'];
+const LINE_FIELDS = [
+	'$identifier',
+	'$title',
+	'status',
+	'status_reason',
+	'stage_order',
+	'max_running',
+	'line_monthly_spend_limit_usd',
+];
+const OPEN_STATES = ['queued', 'running', 'awaiting_input', 'failed'];
 
-type Me = { email: string; teams: string[]; roles: string[] | null; org: string; orgId: string };
-async function whoami(call: Call): Promise<Me> {
-	const { connectedUser: u, organization: o } = await call('describe_user_details', {});
-	if (!u?.email || !o?.id) throw new Error('Port did not say who is signed in.');
-	return {
-		email: u.email,
-		teams: u.teamsIdentifiers ?? [],
-		roles: Array.isArray(u.roles)
-			? u.roles.filter((r: any) => !r.orgId || r.orgId === o.id).map((r: any) => String(r.name))
-			: null,
-		org: titleOrId(o.name, o.id, 80),
-		orgId: o.id,
-	};
+async function list(
+	call: Call,
+	blueprint: 'work_item' | 'line' | 'stage' | 'stage_run',
+	limit: number,
+	include: string[],
+	query?: object,
+): Promise<EntityList> {
+	const answer = await call('list_entities', {
+		blueprintIdentifier: `_factory_${blueprint}`,
+		limit,
+		include,
+		...(query ? { query } : {}),
+	});
+	return { ...answer, entities: answer.entities.filter((entity: Entity) => isSafeId(entity.identifier)) };
 }
+
+const inStates = (states: string[], ...moreRules: object[]) => ({
+	combinator: 'and',
+	rules: [{ property: 'state', operator: 'in', value: states }, ...moreRules],
+});
+
+// Items that wait on this person or their teams, or that they own or asked for.
+const isMineRule = (me: Person) => ({
+	combinator: 'or',
+	rules: [
+		{ property: 'waiting_on_user_ids', operator: 'containsAny', value: [me.email] },
+		{ property: 'assignee_id', operator: '=', value: me.email },
+		{ property: 'requested_by_id', operator: '=', value: me.email },
+		...(me.teams.length ? [{ property: 'waiting_on_team_ids', operator: 'containsAny', value: me.teams }] : []),
+	],
+});
+
 // Port returns at most 1,000 items. When there are more, the person's own are asked for by name, so they are never among the missing ones.
-async function open(call: Call, me: Me, states: string[]): Promise<any> {
-	const got = await list(call, 'work_item', 1000, FIELDS, states);
-	if (!got.hasMoreEntities) return got;
-	let mine: any;
+async function listOpenItems(call: Call, me: Person, states: string[]): Promise<OpenItems> {
+	const first = await list(call, 'work_item', 1000, ITEM_FIELDS, inStates(states));
+	if (!first.hasMoreEntities) return first;
+	let mine: EntityList;
 	try {
-		mine = await list(call, 'work_item', 1000, FIELDS, states, {
-			combinator: 'or',
-			rules: [
-				{ property: 'waiting_on_user_ids', operator: 'containsAny', value: [me.email] },
-				...['assignee_id', 'requested_by_id'].map((property) => ({ property, operator: '=', value: me.email })),
-				...(me.teams.length ? [{ property: 'waiting_on_team_ids', operator: 'containsAny', value: me.teams }] : []),
-			],
-		});
+		mine = await list(call, 'work_item', 1000, ITEM_FIELDS, inStates(states, isMineRule(me)));
 	} catch {
-		return { ...got, lost: true };
+		return { ...first, ownItemsNotRead: true };
 	}
-	const has = new Set(mine.entities.map((x: any) => x.identifier));
-	return { hasMoreEntities: true, entities: [...mine.entities, ...got.entities.filter((x: any) => !has.has(x.identifier))] };
-}
-const roleKey = (key: string, i: Item) => `${key}|${i.id}|${i.updated}`;
-export const hasAnyRole = (roles: string[] | null, want: string[]) =>
-	want.some((w) => (roles ?? []).some((r) => isSameText(r, w)));
-const asRole = (i: Item, want: string[] | undefined, mine: string[] | null): Item =>
-	want?.length ? { ...i, state: 'ask', roles: want.map(shortName), forMe: hasAnyRole(mine, want) } : i;
-
-function toItem(x: any, me: Me, key: string, roles: RoleCache, tries: Map<string, any>): Item {
-	const q = x.properties ?? {},
-		users: string[] = q.waiting_on_user_ids ?? [],
-		teams: string[] = q.waiting_on_team_ids ?? [],
-		run = x.relations?.latest_stage_run?.identifier ?? '',
-		t = tries.get(run),
-		named = users.length + teams.length > 0;
-	const at = x.relations?.stage,
-		stage =
-			String(at?.identifier ?? '')
-				.split('.')
-				.pop() ?? '',
-		is = (u: unknown) => isSameText(u, me.email);
-	// A stage that no one works on only waits for its checks, whatever Port calls it.
-	const state =
-		q.state === 'awaiting_input'
-			? named
-				? 'ask'
-				: 'waiting'
-			: q.state === 'running' && t?.executor === 'none'
-				? 'waiting'
-				: Object.hasOwn(STATE, String(q.state))
-					? q.state
-					: 'waiting';
-	const i: Item = {
-		id: x.identifier,
-		ver: `${q.state}/${stage}/${run}`,
-		title: titleOrId(x.title, x.identifier, 200),
-		line: x.relations?.factory_line?.identifier ?? '',
-		stage,
-		stageTitle: stage ? titleOrId(at?.title, stage, 80) : '',
-		state,
-		users: users.map(shortName),
-		teams: teams.map(shortName),
-		roles: [],
-		owner: shortName(q.assignee_id),
-		by: shortName(q.requested_by_id),
-		since: q.waiting_since ?? t?.started_at ?? (q.state === 'queued' ? x.createdAt : x.updatedAt) ?? '',
-		updated: x.updatedAt ?? '',
-		exec: t?.executor ?? '',
-		progress: q.state === 'queued' || q.state === 'failed' ? '' : readableProgress(tidy(q.progress, 200)),
-		reason: q.state === 'failed' ? tidy(q.outcome_reason, 200) : '',
-		cost: q.cost_usd ?? 0,
-		forMe: users.some(is) || (q.state === 'failed' && is(q.assignee_id)),
-		forTeam: teams.some((t) => me.teams.includes(t)),
-		active: is(q.assignee_id) || is(q.requested_by_id),
-	};
-	return q.state === 'awaiting_input' && !named ? asRole(i, roles.get(roleKey(key, i)), me.roles) : i;
+	const mineIds = new Set(mine.entities.map((entity) => entity.identifier));
+	const others = first.entities.filter((entity) => !mineIds.has(entity.identifier));
+	return { hasMoreEntities: true, entities: [...mine.entities, ...others] };
 }
 
-const ROLE_READS = 25;
-const unnamed = (d: { items: Item[] }) =>
-	d.items
-		.filter((i) => i.ver.startsWith('awaiting_input/') && !i.users.length && !i.teams.length)
-		.sort((a, b) => (a.since < b.since ? -1 : 1));
-// Port's list names the people and teams an item waits on, but not the roles. Only the item itself says so.
-export async function fillRoles(call: Call, d: Data, roles: RoleCache): Promise<Data | null> {
-	const all = unnamed(d),
-		look = all.slice(0, ROLE_READS),
-		todo = look.filter((i) => !roles.has(roleKey(d.key, i)));
-	for (let n = 0; n < todo.length; n += 5)
-		await Promise.all(
-			todo.slice(n, n + 5).map(async (i) => {
-				try {
-					const j = await call('get_work_item', { work_item: i.id });
-					roles.set(roleKey(d.key, i), (j.pendingInput?.responders?.roles ?? []).map(String));
-				} catch {
-					/* the next refresh tries again */
-				}
-			}),
-		);
-	const items = d.items.map((i) => (look.includes(i) ? asRole(i, roles.get(roleKey(d.key, i)), d.roles) : i)),
-		more = all.length > ROLE_READS || d.more.lost || look.some((i) => !roles.has(roleKey(d.key, i)));
-	return more === d.more.roles &&
-		items.every((i, n) => i === d.items[n] || (i.state === d.items[n]!.state && i.forMe === d.items[n]!.forMe))
-		? null
-		: { ...d, items, more: { ...d.more, roles: more } };
-}
-
+// ---- everything the panel shows
+// known: is told whose data this is, as soon as that is clear.
 export async function loadAll(
 	call: Call,
 	on: Scope,
 	now: number,
-	roles: RoleCache,
+	rolesByItem: RoleCache,
 	known: (key: string) => unknown = () => {},
 ): Promise<{ data: Data } | { gate: Gate }> {
-	const me = await whoami(call),
-		key = `${on.server}|${me.orgId}|${me.email}`,
-		missing: Part[] = [];
+	const me = await whoami(call);
+	const key = keyOf(on, me);
+	const gate = (kind: Gate['kind']) => ({ gate: { kind, region: on.region, server: on.server, org: me.org, me: me.email } });
 	await known(key); // before anything else can fail: another person's data must go first
-	const parts = await Promise.allSettled([
-		open(call, me, LIVE),
-		list(call, 'line', 200, [
-			'$identifier',
-			'$title',
-			'status',
-			'status_reason',
-			'stage_order',
-			'max_running',
-			'line_monthly_spend_limit_usd',
-		]),
-		list(call, 'stage', 1000, ['$identifier', '$title', 'checkpoints']),
-		list(call, 'stage_run', 1000, ['$identifier', 'started_at', 'executor'], ['running', 'awaiting_input']),
-		list(call, 'work_item', 1000, ['$identifier', 'factory_line', 'cost_usd'], ['done']),
-	]);
-	const bad = parts.map((p) => (p.status === 'rejected' ? readProblem(p.reason) : '')),
-		gate = (kind: Gate['kind']) => ({
-			gate: { kind, region: on.region, server: on.server, org: me.org, me: me.email } as Gate,
-		});
-	if (bad[0] === 'off' || bad[1] === 'off') return gate('off');
-	const lost = parts.find((p, n) => p.status === 'rejected' && bad[n] === 'down') as PromiseRejectedResult | undefined;
-	if (lost) throw lost.reason;
-	if (bad[0] && bad[1]) return gate('denied');
-	(['items', 'lines', 'stages', 'runs'] as Part[]).forEach((part, n) => {
-		if (bad[n]) missing.push(part);
-	});
-	const [items, lines, stages, runs, done] = parts.map((p) =>
-		p.status === 'fulfilled' ? p.value : { entities: [] },
-	) as any[];
+
+	const answers = await askForLists(call, me);
+	const { blocked, missing } = checkAnswers(answers);
+	if (blocked) return gate(blocked);
+	const [itemsAnswer, linesAnswer, stagesAnswer, runsAnswer, doneAnswer] = answers;
+	const items: OpenItems = listOrEmpty(itemsAnswer);
+	const lines = listOrEmpty(linesAnswer);
+	const stages = listOrEmpty(stagesAnswer);
+	const runs = listOrEmpty(runsAnswer);
+	const done = listOrEmpty(doneAnswer);
 	if (!missing.length && !items.entities.length && !lines.entities.length) return gate('none');
 
-	const stageAt = new Map<string, any>(stages.entities.map((x: any) => [x.identifier, x])),
-		tries = new Map<string, any>(runs.entities.map((x: any) => [x.identifier, x.properties ?? {}]));
-	const every: Item[] = items.entities.map((x: any) => toItem(x, me, key, roles, tries));
-	const all: Line[] = lines.entities.map((x: any): Line => {
-		const q = x.properties ?? {},
-			mine = every.filter((i) => i.line === x.identifier),
-			f = done.entities.filter((y: any) => y.relations?.factory_line?.identifier === x.identifier);
-		return {
-			id: x.identifier,
-			title: titleOrId(x.title, x.identifier, 80),
-			status: q.status ?? 'active',
-			why: tidy(q.status_reason, 200),
-			max: q.max_running ?? 10 /* Port's documented default */,
-			cap: q.line_monthly_spend_limit_usd ?? 0,
-			stages: (q.stage_order ?? []).filter(isSafeId).map((k: string) => {
-				const st = stageAt.get(`${x.identifier}.${k}`),
-					cps: any[] = st?.properties?.checkpoints ?? [],
-					gate = cps.find((c) => c.type === 'condition' && c.on === 'input')?.reject_to,
-					ruled = cps.filter((c) => c.when).map((c) => String(c.identifier));
-				return {
-					id: k,
-					title: titleOrId(st?.title, k.replace(/_/g, ' '), 80),
-					...(gate ? { else: String(gate) } : {}),
-					...(ruled.length ? { ruled } : {}),
-				};
-			}),
-			held: mine.filter((i) => i.state !== 'queued').length,
-			queued: mine.filter((i) => i.state === 'queued').length,
-			stuck: mine.filter((i) => i.state === 'failed').length,
-			done: f.length,
-			doneCost: f.reduce((n: number, y: any) => n + (y.properties?.cost_usd ?? 0), 0),
-			away: {},
-		};
-	});
-	// The drawing takes 100,000 characters in all. A very large factory keeps what matters most to this person, and says what it left out.
-	const fit = <T>(from: T[], room: number, size = 0): T[] =>
-		from.filter((x) => (size += JSON.stringify(x).length + 1) <= room);
-	const near = new Set(every.filter((i) => i.forMe || i.forTeam || i.active).map((i) => i.line)),
-		busy = (l: Line) => (near.has(l.id) ? 0 : l.held + l.queued ? 1 : 2);
-	const shown = fit(
-			[...all].sort((a, b) => busy(a) - busy(b)),
-			30000,
-		),
-		asks = unnamed({ items: every }),
-		first = new Set(asks.slice(0, ROLE_READS));
-	// What may wait for this person's role is kept as if it were theirs, until the roles are read.
-	const rank = (i: Item) =>
-		(i.forMe || first.has(i) ? 0 : i.forTeam ? 1 : i.active ? 2 : 3) * 100 +
-		(i.line ? 0 : 10) +
-		['ask', 'failed', 'running', 'waiting', 'queued'].indexOf(i.state);
-	const kept = fit(
-		[...every].sort((a, b) => rank(a) - rank(b)),
-		62000 - JSON.stringify(shown).length,
+	const allItems = toItems(items.entities, runs.entities, me).map((item) =>
+		withKnownRoles(item, key, me.roles, rolesByItem),
 	);
-	const inside = new Set(kept),
-		away: Record<string, number> = {};
-	for (const i of every)
-		if (!inside.has(i)) {
-			away[i.state] = (away[i.state] ?? 0) + 1;
-			const l = shown.find((l) => l.id === i.line);
-			if (l) l.away[i.state] = (l.away[i.state] ?? 0) + 1;
-		}
-	const unsure = !!items.lost || unnamed({ items: kept }).length < asks.length;
+	const allLines = toLines(lines.entities, stages.entities, allItems, done.entities);
+	const withoutNames = itemsWithoutNames(allItems);
+	const kept = keepWhatFits(allItems, allLines, withoutNames.slice(0, ROLE_READS));
+	// Some items that may be this person's are not in the data at all: Port did not give them, or they did not fit.
+	const mayLackOwnItems = !!items.ownItemsNotRead || itemsWithoutNames(kept.items).length < withoutNames.length;
 	return {
 		data: {
 			key,
@@ -330,50 +199,145 @@ export async function loadAll(
 			org: me.org,
 			orgId: me.orgId,
 			at: now,
-			items: kept,
-			hidden: every.length - kept.length,
-			away,
-			lines: shown,
+			items: kept.items,
+			hidden: allItems.length - kept.items.length,
+			away: kept.away,
+			lines: kept.lines,
 			missing,
 			error: '',
 			more: {
 				items: !!items.hasMoreEntities,
-				lines: !!lines.hasMoreEntities || shown.length < all.length,
+				lines: !!lines.hasMoreEntities || kept.lines.length < allLines.length,
 				stages: !!stages.hasMoreEntities,
 				done: !!done.hasMoreEntities,
-				roles: unsure || asks.some((i) => !roles.has(roleKey(key, i))),
-				lost: unsure,
+				roles: mayLackOwnItems || withoutNames.some((item) => !rolesByItem.has(roleKey(key, item))),
+				lost: mayLackOwnItems,
 			},
 		},
 	};
 }
 
-// The quiet check behind the line above the prompt: only what could need this person.
+// All five at the same time. One that fails does not stop the others.
+const askForLists = (call: Call, me: Person) =>
+	Promise.allSettled([
+		listOpenItems(call, me, OPEN_STATES),
+		list(call, 'line', 200, LINE_FIELDS),
+		list(call, 'stage', 1000, ['$identifier', '$title', 'checkpoints']),
+		list(call, 'stage_run', 1000, ['$identifier', 'started_at', 'executor'], inStates(['running', 'awaiting_input'])),
+		list(call, 'work_item', 1000, ['$identifier', 'factory_line', 'cost_usd'], inStates(['done'])),
+	]);
+
+// The parts of the panel, in the order of askForLists. The finished items come after these, and are not a part.
+const PARTS: Part[] = ['items', 'lines', 'stages', 'runs'];
+
+// What the lists that Port did not give mean. blocked: there is nothing to show at all. missing: the panel shows the rest, and
+// says what is not there. Throws when Port is down for any of them: then the panel keeps what it has.
+function checkAnswers(answers: PromiseSettledResult<unknown>[]): { blocked: 'off' | 'denied' | null; missing: Part[] } {
+	const problems = answers.map((answer) => (answer.status === 'rejected' ? readProblem(answer.reason) : null));
+	const [itemsProblem, linesProblem] = problems;
+	if (itemsProblem === 'off' || linesProblem === 'off') return { blocked: 'off', missing: [] };
+	for (const answer of answers) {
+		if (answer.status === 'rejected' && readProblem(answer.reason) === 'down') throw answer.reason;
+	}
+	if (itemsProblem && linesProblem) return { blocked: 'denied', missing: [] };
+	return { blocked: null, missing: PARTS.filter((_part, index) => problems[index]) };
+}
+
+const listOrEmpty = (answer: PromiseSettledResult<EntityList>): EntityList =>
+	answer.status === 'fulfilled' ? answer.value : { entities: [] };
+
+// ---- roles
+// Port's list names the people and teams an item waits on, but not the roles. Only the item itself says so.
+
+// The roles that may answer an item, by item and version, so each one is read once.
+export type RoleCache = Map<string, string[]>;
+const roleKey = (key: string, item: Item) => `${key}|${item.id}|${item.updated}`;
+
+// At most this many items are read for their roles in one go, a few at the same time.
+const ROLE_READS = 25;
+const READS_AT_ONCE = 5;
+
+export const hasAnyRole = (roles: string[] | null, wanted: string[]) =>
+	wanted.some((wantedRole) => (roles ?? []).some((role) => isSameText(role, wantedRole)));
+
+// An item that waits for a role needs an answer, and is this person's when they have that role.
+function withRoles(item: Item, wanted: string[] | undefined, myRoles: string[] | null): Item {
+	if (!wanted?.length) return item;
+	return { ...item, state: 'ask', roles: wanted.map(shortName), forMe: hasAnyRole(myRoles, wanted) };
+}
+
+// With the roles that an earlier load has read.
+const withKnownRoles = (item: Item, key: string, myRoles: string[] | null, rolesByItem: RoleCache): Item =>
+	isWithoutNames(item) ? withRoles(item, rolesByItem.get(roleKey(key, item)), myRoles) : item;
+
+// The same data with the roles filled in, or null when that changes nothing on screen.
+export async function fillRoles(call: Call, data: Data, rolesByItem: RoleCache): Promise<Data | null> {
+	const { items, hasUnreadRoles } = await checkRoles(call, data.items, data.key, data.roles, rolesByItem);
+	const more = { ...data.more, roles: hasUnreadRoles || data.more.lost };
+	const isSame = items.every((item, index) => {
+		const before = data.items[index]!;
+		return item.state === before.state && item.forMe === before.forMe;
+	});
+	return isSame && more.roles === data.more.roles ? null : { ...data, items, more };
+}
+
+// Reads the roles of the items that wait longest. hasUnreadRoles: some items in the data may wait for a role that
+// was not read.
+async function checkRoles(
+	call: Call,
+	items: Item[],
+	key: string,
+	myRoles: string[] | null,
+	rolesByItem: RoleCache,
+): Promise<{ items: Item[]; hasUnreadRoles: boolean }> {
+	const withoutNames = itemsWithoutNames(items);
+	const checked = withoutNames.slice(0, ROLE_READS);
+	const isUnread = (item: Item) => !rolesByItem.has(roleKey(key, item));
+
+	const unread = checked.filter(isUnread);
+	for (let start = 0; start < unread.length; start += READS_AT_ONCE) {
+		const batch = unread.slice(start, start + READS_AT_ONCE);
+		await Promise.all(batch.map((item) => readRoles(call, item, key, rolesByItem)));
+	}
+	return {
+		items: items.map((item) =>
+			checked.includes(item) ? withRoles(item, rolesByItem.get(roleKey(key, item)), myRoles) : item,
+		),
+		hasUnreadRoles: withoutNames.length > ROLE_READS || checked.some(isUnread),
+	};
+}
+
+async function readRoles(call: Call, item: Item, key: string, rolesByItem: RoleCache): Promise<void> {
+	try {
+		const answer = await call('get_work_item', { work_item: item.id });
+		rolesByItem.set(roleKey(key, item), (answer.pendingInput?.responders?.roles ?? []).map(String));
+	} catch {
+		/* the next refresh tries again */
+	}
+}
+
+// ---- the quiet check
+// Behind the line above the prompt: only what could need this person. ask, fix: how many. top: the title of the first one.
+// null when Port does not let them read the items.
 export async function peek(
 	call: Call,
 	on: Scope,
-	roles: RoleCache,
+	rolesByItem: RoleCache,
 	known: (key: string) => unknown = () => {},
 ): Promise<{ ask: number; fix: number; top: string; key: string } | null> {
-	const me = await whoami(call),
-		key = `${on.server}|${me.orgId}|${me.email}`;
+	const me = await whoami(call);
+	const key = keyOf(on, me);
 	await known(key);
-	let got: any;
+	let open: OpenItems;
 	try {
-		got = await open(call, me, ['awaiting_input', 'failed']);
-	} catch (err) {
-		if (readProblem(err) !== 'down') return null;
-		throw err;
+		open = await listOpenItems(call, me, ['awaiting_input', 'failed']);
+	} catch (error) {
+		if (readProblem(error) !== 'down') return null;
+		throw error;
 	}
-	let d = {
-		key,
-		roles: me.roles,
-		more: {},
-		items: got.entities.map((x: any) => toItem(x, me, key, roles, new Map())),
-	} as unknown as Data;
-	d = (await fillRoles(call, d, roles)) ?? d;
-	const old = (a: Item, b: Item) => (a.since < b.since ? -1 : 1),
-		ask = d.items.filter((i) => i.state === 'ask' && (i.forMe || i.forTeam)).sort(old),
-		fix = d.items.filter((i) => i.state === 'failed' && i.forMe).sort(old);
-	return { ask: ask.length, fix: fix.length, top: (ask[0] ?? fix[0])?.title ?? '', key };
+	const listed = toItems(open.entities, [], me).map((item) => withKnownRoles(item, key, me.roles, rolesByItem));
+	const { items } = await checkRoles(call, listed, key, me.roles, rolesByItem);
+	const toDecide = items.filter((item) => item.state === 'ask' && (item.forMe || item.forTeam)).sort(longestWaitFirst);
+	const toFix = items.filter((item) => item.state === 'failed' && item.forMe).sort(longestWaitFirst);
+	return { ask: toDecide.length, fix: toFix.length, top: (toDecide[0] ?? toFix[0])?.title ?? '', key };
 }
