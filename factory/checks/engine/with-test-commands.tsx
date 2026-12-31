@@ -18,6 +18,8 @@ export const register: Register = (on, options) => {
 	});
 
 	// What /clear does: Claude Code empties the panel's state, while the code keeps running with its memory.
+	// Two parts of the state are left out, although the real /clear empties them too: press, the last keys, and bell, the
+	// numbers in the line above the prompt.
 	on('command.run', { command: 'test-clear' }, async ($) => {
 		await updateData($, () => null);
 		await updateDetails($, () => ({}));
