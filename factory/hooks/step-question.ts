@@ -1,5 +1,6 @@
 // The keys while a question is open: write or choose, and then one last yes. An action opens it, and only that yes makes an
 // order.
+// While DECIDES is false, only retry, pause and resume open one. Answering, and fieldsOf(), then never run.
 import type { Data, Detail, Hold, Nav, Order, Question, Verb } from '../types';
 import { ACTION_NOTE, lineOffers, offers } from './actions';
 import type { ActionSettings } from './actions';

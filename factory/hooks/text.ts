@@ -18,7 +18,9 @@ export const cleanText = (text: string) =>
 		.replace(/\ud83c([\udde6-\uddff])/g, (_flag, letter) => String.fromCharCode(letter.charCodeAt(0) - 0xdde6 + 65))
 		.replace(WIDE_CHARACTER, '$&\u200b');
 
-// What a person wrote, without the characters nobody can see: what is sent is what was shown.
+// What a person wrote, as it is sent: without the characters nobody can see. It takes out less than cleanText() does, so a
+// few rare ones are sent and not drawn in the terminal, such as the skin tone of an emoji, or an accent that does not join
+// its letter.
 export const visibleText = (text: string) =>
 	text
 		.replace(/[\p{Cf}\u115f\u1160\u180b-\u180f\u2800\u3164\uffa0\ufe00-\ufe0f\u{e0100}-\u{e01ef}]/gu, '')

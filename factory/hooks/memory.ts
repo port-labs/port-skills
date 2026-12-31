@@ -38,8 +38,8 @@ export const memory = {
 	personNumber: 0,
 	// Everything sent since this code started, with whose it is, so /clear cannot lose it and another person never sees it.
 	sentActions: [] as Job[],
-	// The last question that asked for a yes, and when it was drawn. Always replaced, never changed: a press keeps the one
-	// it answers.
+	// The question that waits for a yes, and since when: see Confirmation in dispatch.ts. Always replaced, never changed: a
+	// press keeps the one it answers.
 	confirmation: { mark: '', at: 0 },
 	// One action at a time.
 	isSending: false,

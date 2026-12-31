@@ -53,7 +53,7 @@ export async function pressApp($: EngineInterface, key: string, surface: RenderS
 	const details = await readDetails($);
 	if (!data) return;
 
-	// For safety: the yes counts only for this question. Never read it again after an await, when a new one can be open.
+	// The question that this press may answer: see pressTerminal().
 	const answered = memory.confirmation;
 	await clearNotice($);
 	const view = await readView($);

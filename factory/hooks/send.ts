@@ -1,9 +1,13 @@
-// The one file that changes something in Port. An action goes out once, for exactly what the person saw, and is never repeated:
-// read it again, compare, send, then read until Port shows what came of it. Nothing here knows about Claude Code.
+// The one file that changes something in Port. An action goes out once, for what the person saw (see Hold in the types), and
+// is never repeated: read it again, compare, send, then read until Port shows what came of it. Nothing here knows about
+// Claude Code.
+// While DECIDES is false, only retry, pause and resume get here. The rest is for approve, reject, answer and continue: their
+// cases in request(), complete() and shownResult(), and decisionResult().
 import type { Job, Order, Verb } from '../types';
 import { DECIDES } from './actions';
 import { mark } from './read-item';
 import type { Call } from './read-port';
+import { currentRunId, itemVersion } from './work';
 
 // ---- what may be sent
 // Every tool that may change Port, with the only inputs it may get. A line is only ever paused or resumed: this tool can
@@ -93,7 +97,7 @@ export async function send(order: Order, port: Port): Promise<End> {
 	if (!(await port.live())) return notSent('The connection to Port changed.');
 
 	// Send. This is the only write, and it is not in a loop: whatever comes back, it is not sent again.
-	// The panel only passes on a verb that it offered for this item or line, so request() has a case for every order.
+	// dispatch() let this order through only because its verb is offered now, so request() has a case for it.
 	const [tool, args] = request(order);
 	let reply: Reply;
 	try {
@@ -189,15 +193,16 @@ async function readItemNow(read: Call, order: Order): Promise<Now | null> {
 
 	// any: raw answers from Port
 	const runs: any[] = answer.stageRuns ?? [];
+	// The last of all runs. readItem() leaves out runs whose stage has an unsafe id: if the last one is such a run, the two
+	// do not match, and nothing is sent.
 	const lastRun = runs[runs.length - 1];
 	const orderedRun = runs.find((run) => run.identifier === order.run);
 	const checkpoint = orderedRun?.checkpoints?.find((candidate: any) => candidate.identifier === order.cp);
 	// What waits for a person now, if something does.
 	const pending = answer.pendingInput;
-	const currentRun = pending ? pending.stageRun : lastRun?.identifier;
 	return {
-		ver: `${item.state}/${item.stage ?? ''}/${lastRun?.identifier ?? ''}`,
-		run: String(currentRun ?? ''),
+		ver: itemVersion(item.state, item.stage, lastRun?.identifier),
+		run: currentRunId(pending, lastRun),
 		cp: pending ? String(pending.checkpoint ?? '') : '',
 		seen: pending ? mark(pending) : '',
 		result: checkpoint?.result ?? '',

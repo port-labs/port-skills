@@ -179,8 +179,10 @@ function whyClaudeHasToAsk(tool: string): string {
 }
 
 // ---- drawing the pane
-// any: each surface has its own elements and props, and here one function draws for all of them.
-async function drawPane($: EngineInterface, event: any): Promise<any> {
+// any: each surface has its own elements, props and event, and one function draws for all of them.
+type OfSurface = any;
+
+async function drawPane($: EngineInterface, event: OfSurface): Promise<OfSurface> {
 	const elements = $.ui.resolve(event);
 	const data = await readData($);
 	const details = await readDetails($);
@@ -198,8 +200,7 @@ async function drawPane($: EngineInterface, event: any): Promise<any> {
 
 type Shown = { data: Data; details: Record<string, Detail>; nav: Nav; view: View };
 
-// any: the elements of one surface, see drawPane().
-function drawSetup($: EngineInterface, elements: any, surface: RenderSurface, gate: Gate, view: View) {
+function drawSetup($: EngineInterface, elements: OfSurface, surface: RenderSurface, gate: Gate, view: View) {
 	return Setup(elements, gate, {
 		inApp: surface !== 'terminal',
 		light: view.light,
@@ -208,8 +209,7 @@ function drawSetup($: EngineInterface, elements: any, surface: RenderSurface, ga
 	});
 }
 
-// any: the elements and the event of one surface, see drawPane().
-async function drawApp($: EngineInterface, elements: any, event: any, { data, details, nav, view }: Shown) {
+async function drawApp($: EngineInterface, elements: OfSurface, event: OfSurface, { data, details, nav, view }: Shown) {
 	const now = await $.clock.now();
 	return App(
 		elements,
@@ -222,8 +222,7 @@ async function drawApp($: EngineInterface, elements: any, event: any, { data, de
 	);
 }
 
-// any: the elements and props of one surface, see drawPane().
-function drawTerminal($: EngineInterface, elements: any, props: any, shown: Shown & { press: Press }) {
+function drawTerminal($: EngineInterface, elements: OfSurface, props: OfSurface, shown: Shown & { press: Press }) {
 	const { data, details, nav, view, press } = shown;
 	const { Box, Button, Client, Text } = elements;
 	const itemOnScreen = place(nav, data).it?.id ?? '';
@@ -275,8 +274,7 @@ async function isKeyForDrawing($: EngineInterface, event: PaneKey): Promise<bool
 
 // ---- drawing the line above the prompt
 // One quiet row, only when something needs this person.
-// any: the elements and props of one surface, see drawPane().
-async function drawReminder($: EngineInterface, event: any): Promise<any> {
+async function drawReminder($: EngineInterface, event: OfSurface): Promise<OfSurface> {
 	const view = await readView($);
 	const { ask, fix, top } = await readBell($);
 	if (!memory.remindersOn || event.props.hasSurvey || view.shown || !(ask + fix)) return undefined;

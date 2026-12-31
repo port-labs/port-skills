@@ -19,6 +19,8 @@ import { DARK, LIGHT } from './theme';
 import type { Palette } from './theme';
 import { leftOutNotice, missingPartNames, needsMeCount, openItemCount } from './work';
 
+// This file is a module of its own: Claude Code runs it apart from the rest of the panel. Props come in, and surface.post()
+// is the only way back: pressTerminal() in presses.ts gets what is posted.
 type Props = { data: Data; details: Record<string, Detail>; view: View; nav: Nav; press: Press };
 
 // surface is any: Claude Code's types do not describe what it gives to a module that draws.
@@ -27,7 +29,10 @@ export default function Screen({ data, details, view, nav: sharedNav, press }: P
 	const width: number = surface.columns || 100;
 	const height: number = surface.rows || 40;
 	const clock = typeof Date !== 'undefined' && Date.now ? Date.now() : data.at;
-	// What the last person was typing is not for the next one.
+	// There are two copies of nav. The drawing's own is in surface.state: a key changes it at once. The shared one is in the
+	// panel's state, and follows when the post has been handled. The own copy wins, so quick keys do not wait for that. The
+	// shared one counts when this drawing has none yet, or when its own is of someone else: what they were typing is not for
+	// the next person.
 	let nav: Nav = surface.state?.who === data.key ? surface.state : sharedNav;
 
 	const draw = () => {
@@ -50,12 +55,17 @@ export default function Screen({ data, details, view, nav: sharedNav, press }: P
 	};
 	let drawn = draw();
 
-	// What the keys of this frame ask for. Of all posts of one frame only the last arrives, so each one carries it.
+	// The last thing that the keys of this frame asked for. Of all posts of one frame only the last arrives, so a key that
+	// asks for nothing passes on what an earlier one asked.
 	let act: Act | null = null;
+	// seen: how many keys of the side panel are taken in after this press.
 	const pressKey = (key: string, seen = nav.seen, isClick = false) => {
 		const from = isClick ? click(nav, key) : nav;
 		const next = step(from, key, data, details, drawn.mostRows, view);
-		if (next.s === nav && !next.act && seen === nav.seen) return;
+		const doesNothing = next.s === nav && !next.act;
+		// A key from the side panel is counted even when it does nothing. If not, the next drawing would press it again.
+		const isFromSidePanel = seen !== nav.seen;
+		if (doesNothing && !isFromSidePanel) return;
 		nav = { ...next.s, seen, who: data.key };
 		surface.setState(nav);
 		act = next.act ?? act;
@@ -63,8 +73,8 @@ export default function Screen({ data, details, view, nav: sharedNav, press }: P
 		surface.post({ nav, sel: selected?.id ?? '', act });
 	};
 
-	// Keys the side panel heard, each one once. If more came than were kept, the whole burst is dropped: half of it could mean
-	// something else.
+	// Beside the chat, register.tsx hears the keys and passes them on in press. Here each one is pressed once. If more came
+	// than were kept, the whole burst is dropped: half of it could mean something else.
 	const missed = press.n - nav.seen;
 	if (missed > press.keys.length) {
 		nav = { ...nav, seen: press.n, who: data.key };

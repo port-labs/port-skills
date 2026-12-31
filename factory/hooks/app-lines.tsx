@@ -88,15 +88,16 @@ function laneCard(parts: Parts, context: AppContext, lane: Lane): Drawing {
 	const shownStages = isOneRow ? lane.stages : lane.stages.filter((stage) => stage.items.length);
 	const emptyStages = lane.stages.length - shownStages.length;
 	const numbers = lineNumbers(context, lane);
+	const stageRow = (
+		<Box flexDirection="row" flexWrap={isOneRow ? 'nowrap' : 'wrap'} gap="sm" width="100%">
+			{shownStages.map((stage) => stageCell(parts, context, line, stage, isOneRow))}
+		</Box>
+	);
 	return card([
 		lineHeader(parts, context, line, isFull),
 		data.missing.includes('items') ? smallMutedText('You can’t see its work items.') : null,
 		numbers ? smallMutedText(numbers) : null,
-		shownStages.length ? (
-			<Box flexDirection="row" flexWrap={isOneRow ? 'nowrap' : 'wrap'} gap="sm" width="100%">
-				{shownStages.map((stage) => stageCell(parts, context, line, stage, isOneRow))}
-			</Box>
-		) : null,
+		shownStages.length ? stageRow : null,
 		emptyStages && shownStages.length
 			? smallMutedText(`${countLabel(emptyStages, 'stage has', 'stages have')} no work`)
 			: null,

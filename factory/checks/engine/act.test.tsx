@@ -1,5 +1,6 @@
 // Actions on the real engine: what goes to Port, and what must not. run.sh runs this twice: as released, and with DECIDES
 // switched on in the copy.
+// run.sh copies this file next to port.ts and the panel's files. Only there do imports such as './step' and './port' work.
 import { expect } from 'claude-code/testing';
 import { org } from './port';
 import { DECIDES } from './actions';

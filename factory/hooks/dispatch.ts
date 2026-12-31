@@ -1,5 +1,12 @@
 // Everything between a person's yes and Port. dispatch() is the only way an action leaves the panel.
 // The drawing only asks. Everything it says is checked again here, with what this side knows.
+//
+// How a yes arrives:
+// - In the app, pressApp() runs step() here, on the panel's own state.
+// - In the terminal, the drawing (screen.tsx) runs step() itself and posts the result. So this side does not know what was
+//   drawn. It knows that a question was posted, and then a yes to it, at least half a second later.
+// What protects beyond that: the mark, so the yes is to that question and those words; offers(), so the action is still
+// offered on what the panel has now; and send(), which reads the item or line again just before it changes something.
 import type { EngineInterface } from 'claude-code';
 import type { Data, Detail, Job, Nav, Order } from '../types';
 import { ACTION_NOTE, lineOffers, offers } from './actions';
@@ -15,15 +22,16 @@ import { complete, onlyWrites, send } from './send';
 import { readData, readDetails, readView } from './state';
 import { orderOf } from './step';
 
-// mark: which question asked for a yes, and with which words. Empty when none did. at: when it was drawn.
+// mark: which question waits for a yes, and with which words. Empty when none does. at: when the press that led to it was
+// handled here.
 export type Confirmation = typeof memory.confirmation;
 
 // ---- the question
-// A yes counts only when its question has been on screen for a moment, in milliseconds: pasted text and keys typed ahead can
-// hold a y.
+// A yes counts only when it comes this long after its question, in milliseconds: pasted text and keys typed ahead can hold a
+// y.
 const MIN_QUESTION_TIME = 500;
 
-// Remembers since when the question that is on screen now has been there.
+// Called after a press: remembers which question waits for a yes now, and since when.
 export async function noteConfirmation($: EngineInterface, nav: Nav) {
 	const detail = nav.hold ? (await readDetails($))[nav.hold.id] : undefined;
 	const mark = confirmationMark(orderOf(nav, detail));

@@ -1,3 +1,14 @@
+// The data of the panel, and what one file hands to another.
+// Many names are short because the terminal's drawing gets most of this as text of at most 100,000 characters, names
+// included: see detailsThatFit() in hooks/pane.ts.
+//
+// The words for changing something in Port:
+//   Act           what is left to do after a key: open a page, copy, ask Claude, or send an order (hooks/step-base.ts)
+//   Hold          an action that a person opened, tied to what they saw
+//   Confirmation  which question waits for their yes, and since when (hooks/dispatch.ts)
+//   Order         what their yes sends: the Hold, with what they wrote
+//   Job           an order that is on its way or was sent, and what came of it
+// "seen" is two things. In Nav: how many keys of the side panel were taken in. In Hold and Ask: a mark of the text and form.
 export type Region = 'eu' | 'us';
 // other: a second Port that is connected too, offered when this one does not answer.
 export type Scope = { server: string; region: Region; other?: Region };
@@ -138,8 +149,11 @@ export type Data = {
 };
 // ---- changing something in Port
 export type Verb = 'approve' | 'reject' | 'answer' | 'continue' | 'retry' | 'pause' | 'resume';
-// What a person is about to do, tied to exactly what they saw: key says who they are, ver the state of the item or line, run
-// and cp what waits, seen its text.
+// What a person is about to do, tied to what they saw. send() compares it with Port once more before anything goes out.
+// key: who they are.
+// For an item, ver is its state, stage and last run. run is the try that waits, or the last one. cp and seen are the
+// checkpoint that waits and a mark of its text and form, empty when nothing waits.
+// For a line, ver is its status and the rest is empty: nothing else about a line is compared.
 export type Hold = { verb: Verb; id: string; key: string; ver: string; run: string; cp: string; seen: string };
 export type Order = Hold & { words: string; fields: Record<string, string> };
 // refused: nothing changed. unsure: it was sent, and Port did not show what came of it.
@@ -154,9 +168,11 @@ export type Job = {
 	at: number;
 };
 export type Pick = { text: string; own: boolean };
-// note: a reason or an answer is being written. who: whose screen it is, in the drawing's own copy. form: a question is
-// being answered. sure: one yes away from sending. gone: Port changed it meanwhile.
+// note: a reason or an answer is being written. form: a question is being answered. sure: one yes away from sending. gone:
+// Port changed it meanwhile.
 export type Mode = '' | 'search' | 'help' | 'note' | 'form' | 'sure' | 'gone';
+// Where the person is in the panel. seen: how many keys of the side panel were taken in, counted as n in Press. who: whose
+// screen it is, as key in Data. Only the terminal's drawing sets it.
 export type Nav = {
 	tab: number;
 	sel: string;

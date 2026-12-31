@@ -1,5 +1,5 @@
 // What a person can do from the panel, and the words for it. Nothing here changes Port: send.ts does that.
-import type { Data, Detail, Hold, Item, Job, Line, Nav, Verb } from '../types';
+import type { Data, Detail, Hold, Item, Job, Line, Nav, Verb, View } from '../types';
 import { countLabel } from './text';
 import { isAgentRun } from './work';
 
@@ -8,7 +8,8 @@ export const DECIDES: boolean = false;
 
 // acts: the person turned actions on. jobs: what this person sent, on this server and in this organization, the newest last.
 // A drawing gets the last 30 of them. decides: only for tests, instead of DECIDES.
-export type ActionSettings = { acts: boolean; jobs: Job[]; decides?: boolean };
+// The drawing passes its whole View for it, which has no decides.
+export type ActionSettings = Pick<View, 'acts' | 'jobs'> & { decides?: boolean };
 export const ACTIONS_OFF: ActionSettings = { acts: false, jobs: [] };
 
 // ---- what is offered

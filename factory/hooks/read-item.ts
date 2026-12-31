@@ -4,7 +4,7 @@ import { isSafeId, isSameText, longText, plainText, readableLabel, shortName, ti
 import { hasAnyRole } from './read-port';
 import type { Call } from './read-port';
 import { hashText, nameFromEmail, teamName } from './text';
-import { isAgentRun } from './work';
+import { currentRunId, isAgentRun, itemVersion } from './work';
 
 // ---- what is read of Port's answer
 type Checkpoint = {
@@ -70,10 +70,10 @@ export async function readItem(call: Call, data: Data, item: Item): Promise<Deta
 	// isAgentRun takes the panel's own Run, where the executor is called who.
 	const agentRuns = runs.filter((run) => isAgentRun({ who: run.executor ?? '' }));
 	return {
-		run: String((pending ? pending.stageRun : lastRun?.identifier) ?? ''),
+		run: currentRunId(pending, lastRun),
 		id: item.id,
 		at: item.updated,
-		ver: `${workItem.state}/${workItem.stage ?? ''}/${lastRun?.identifier ?? ''}`,
+		ver: itemVersion(workItem.state, workItem.stage, lastRun?.identifier),
 		error: '',
 		exec: answer.stage?.executor ?? '',
 		work: workPerStage(runs),

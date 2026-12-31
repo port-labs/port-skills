@@ -21,7 +21,7 @@ export function readOnlyPort($: EngineInterface, server: string): Call {
 }
 
 // A call that never comes back must not hold a screen for ever.
-export async function withTimeLimit<T>($: EngineInterface, ms: number, work: Promise<T>): Promise<T> {
+export async function withTimeLimit<Answer>($: EngineInterface, ms: number, work: Promise<Answer>): Promise<Answer> {
 	let timer: Timer | undefined;
 	try {
 		return await Promise.race([

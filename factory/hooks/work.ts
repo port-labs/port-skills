@@ -26,6 +26,18 @@ export function waitingOnText(item: Item, me: string): string {
 // who: what did this run, as Port calls it. Everything but "none" and "human" is an agent.
 export const isAgentRun = (run: { who: string } | undefined) => !!run?.who && !/^(none|human)$/.test(run.who);
 
+// ---- what an order is tied to
+// The list (port-lists.ts), the details (read-item.ts) and the last read before an action (send.ts) come from different
+// answers of Port, and their versions are compared. So all three are made here. Without a stage or a run, that part is
+// empty.
+export const itemVersion = (state: unknown, stage: unknown, lastRunId: unknown) =>
+	`${state}/${stage ?? ''}/${lastRunId ?? ''}`;
+// The try that waits for a person when one does, and the last one otherwise.
+export const currentRunId = (
+	pending: { stageRun?: unknown } | undefined | null,
+	lastRun: { identifier: unknown } | undefined,
+) => String((pending ? pending.stageRun : lastRun?.identifier) ?? '');
+
 // ---- where an item is
 export const lineName = (data: Data, item: Item) =>
 	data.lines.find((line) => line.id === item.line)?.title ?? (item.line || 'No line');

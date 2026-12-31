@@ -151,6 +151,16 @@ See also [Port's privacy policy](https://www.port.io/legal/privacy-policy).
 
 Still stuck? Write to [support@port.io](mailto:support@port.io).
 
+## Read the code
+
+The code is in `hooks/`. `register.tsx` shows everything the panel listens to. Then follow one of these, in this order:
+
+- **Open:** `register.tsx` (the command), `pane.ts`, `refresh.ts`, `connection.ts` (which Port), `read-port.ts` (the lists) and `read-item.ts` (one item). `app.tsx` draws it in the desktop app, `screen.tsx` in the terminal.
+- **A key or a click:** in the terminal `screen.tsx`, `step.ts`, `presses.ts`. Beside the chat, `register.tsx` hears the keys and passes them to `screen.tsx`. In the desktop app `app.tsx`, `presses.ts`, `step.ts`.
+- **A yes:** `step-question.ts`, `presses.ts`, `dispatch.ts` (the checks) and `send.ts` (the only file that changes something in Port).
+
+`types/index.d.ts` explains the words the code uses. `checks/run.sh` runs every check.
+
 ## Remove it
 
 The panel comes with `port-skills`, so it cannot be removed on its own. `/factory quiet` stops it from showing anything until you open it. To remove the whole plugin, run `claude plugin uninstall port-skills@port-skills`.

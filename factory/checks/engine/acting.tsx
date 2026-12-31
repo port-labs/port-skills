@@ -1,4 +1,5 @@
 // For the tests of actions, act.test.tsx and sending.test.tsx: a Port that takes them, and the waits around a yes.
+// run.sh copies this file next to port.ts and the panel's files. Only there do imports such as './step' and './port' work.
 import { expect } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 import type { On } from 'claude-code';

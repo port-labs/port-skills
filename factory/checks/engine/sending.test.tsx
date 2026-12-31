@@ -1,4 +1,5 @@
 // What may go wrong around a yes: while an action is on its way to Port, or when the yes comes from a screen that is old.
+// run.sh copies this file next to port.ts and the panel's files. Only there do imports such as './step' and './port' work.
 import { expect } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 import type { Data, Detail, Nav, View } from '../types';

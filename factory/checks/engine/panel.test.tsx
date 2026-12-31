@@ -1,5 +1,6 @@
 // Opening and using the panel, on the real engine with a pretend Port, clock and disk. Actions, reminders and changes of
 // connection have files of their own.
+// run.sh copies this file next to port.ts and the panel's files. Only there do imports such as './step' and './port' work.
 import { expect } from 'claude-code/testing';
 import { org } from './port';
 import {

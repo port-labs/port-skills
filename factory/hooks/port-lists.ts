@@ -2,6 +2,7 @@
 import type { Item, Line, Stage } from '../types';
 import { isSafeId, isSameText, readableProgress, shortName, tidy, titleOrId } from './port-text';
 import { STATE, STATE_ORDER } from './theme';
+import { itemVersion } from './work';
 
 // One entry of a list, as Port sends it. The names of its properties and relations are Port's own.
 export type Entity = {
@@ -50,7 +51,7 @@ function toItem(
 	const lastChange = isQueued ? entity.createdAt : entity.updatedAt;
 	return {
 		id: entity.identifier,
-		ver: `${portState}/${stageId}/${runId}`,
+		ver: itemVersion(portState, stageId, runId),
 		title: titleOrId(entity.title, entity.identifier, 200),
 		line: lineIdOf(entity) ?? '',
 		stage: stageId,
@@ -183,8 +184,8 @@ function whoseRank(item: Item, isMaybeMine: boolean): number {
 }
 
 // Stops at the first one that does not fit.
-function takeWhileRoom<T>(from: T[], room: number): T[] {
-	const taken: T[] = [];
+function takeWhileRoom<Entry>(from: Entry[], room: number): Entry[] {
+	const taken: Entry[] = [];
 	let size = 0;
 	for (const entry of from) {
 		size += JSON.stringify(entry).length + 1;

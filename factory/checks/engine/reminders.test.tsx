@@ -1,4 +1,5 @@
 // The line above the prompt: when it shows, and how to turn it off.
+// run.sh copies this file next to port.ts and the panel's files. Only there do imports such as './step' and './port' work.
 import { expect } from 'claude-code/testing';
 import { org } from './port';
 import {
