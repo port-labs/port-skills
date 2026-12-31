@@ -1,0 +1,65 @@
+// What this code remembers between two events. A reload empties it, and /clear does not: state.ts is the other way round.
+// Any await can let another event change it. So read memory.x at the moment you need it, and copy it before an await only to see whether it changed.
+import type { Timer } from 'claude-code';
+import type { Job } from '../types';
+import type { RoleCache } from './load';
+
+export const memory = {
+	// ---- loading
+	// One load at a time counts: an overtaken one never writes. The number also moves on when the person signs out or picks another Port.
+	loadNumber: 0,
+	// When the load that is on its way began. 0 when there is none.
+	loadStartedAt: 0,
+	// The server a load or a check is reading from. Empty when there is none.
+	readingFrom: '',
+	// The person is choosing another Port, so nothing loads by itself.
+	isChoosingRegion: false,
+	// Who can answer each waiting item, so Port is asked once.
+	rolesByItem: new Map() as RoleCache,
+	// The items whose details are on their way, so each one is read once.
+	itemsBeingRead: new Set<string>(),
+
+	// ---- the command and the reminders
+	// Someone's own /factory stays theirs: then the panel is /port-factory.
+	commandName: 'factory',
+	// The person's own choice, with /factory quiet.
+	remindersOn: true,
+	// Nothing to look for in this Port, so checks pause.
+	nothingToCheck: false,
+
+	// ---- changing something in Port
+	// The person's own choice, with /factory actions on.
+	actionsOn: false,
+	// Counts the changes of person or connection.
+	personNumber: 0,
+	// Everything sent since this code started, with whose it is, so /clear cannot lose it and another person never sees it.
+	sentActions: [] as Job[],
+	// The last question that asked for a yes, and when it was drawn. Always replaced, never changed: a press keeps the one it answers.
+	confirmation: { mark: '', at: 0 },
+	// One action at a time.
+	isSending: false,
+
+	// ---- the panel
+	// Loads again while the panel is open. undefined when it is closed.
+	panelTimer: undefined as Timer | undefined,
+	// Checks for the line above the prompt.
+	reminderTimer: undefined as Timer | undefined,
+	// How often panelTimer went off since the panel opened.
+	timerTicks: 0,
+	// The panel is being started again after /clear, /resume, /branch or a reload.
+	isWaking: false,
+
+	// ---- short messages
+	// Counts the messages, so an old one's timer does not take a newer one away.
+	noticeNumber: 0,
+	// The message holds something to copy by hand: it stays until the next press.
+	noticeStays: false,
+};
+
+// What a reload does to the actions. Only the tests call it, because they cannot reload the code.
+export function forgetSentActions(): void {
+	memory.sentActions = [];
+	memory.actionsOn = false;
+	memory.confirmation = { mark: '', at: 0 };
+	memory.isSending = false;
+}

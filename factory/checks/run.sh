@@ -1,17 +1,89 @@
 #!/bin/sh
-# Every check of the panel, from a clean copy: needs bun and Claude Code. factory/checks/run.sh [logic|draw|engine|decides|valid]
-cd "$(dirname "$0")/../.." || exit 1
-T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT
-logic() { bun --jsx-runtime=classic --jsx-factory=h test ./factory/checks/load.test.ts ./factory/checks/step.test.ts ./factory/checks/send.test.ts; }
-draw() { bun --jsx-runtime=classic --jsx-factory=h test ./factory/checks/draw.test.ts ./factory/checks/act.test.ts; }
-# engine: as released. decides: the same checks with approve, reject and answer switched on, in the copy only.
-# The kit cannot raise a sign-out or a /clear, so the copy gets commands that do.
-copy() { mkdir "$1" && cp -R .claude-plugin .mcp.json skills factory "$1/" && node factory/checks/engine/raise.cjs "$1/factory/hooks/register.tsx" && cp factory/checks/port.ts factory/checks/engine/*.test.tsx "$1/factory/hooks/" && rm -r "$1/factory/checks"; }
-engine() { copy "$T/p" && claude plugin test "$T/p"; }
-decides() { copy "$T/q" && rm "$T/q/factory/hooks/panel.test.tsx" && sed 's/DECIDES: boolean = false/DECIDES: boolean = true/' factory/hooks/kit.ts >"$T/q/factory/hooks/kit.ts" && grep -q 'DECIDES: boolean = true' "$T/q/factory/hooks/kit.ts" && claude plugin test "$T/q"; }
-valid() { claude plugin validate . --strict; }
-[ -n "$1" ] && { "$1"; exit; }
-bad=0
-for c in logic draw engine decides valid; do ("$c") >"$T/$c.txt" 2>&1 & eval "p_$c=$!"; done
-for c in logic draw engine decides valid; do eval "wait \$p_$c" && echo "ok    $c" || { echo "FAIL  $c"; tail -40 "$T/$c.txt"; bad=1; }; done
-exit $bad
+# Every check of the panel. Needs bun and Claude Code.
+#
+#   factory/checks/run.sh          all of them, at the same time
+#   factory/checks/run.sh PART     only one: logic, draw, engine, decides or valid
+
+# Stops a part at its first command that fails.
+set -e
+cd "$(dirname "$0")/../.."
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+
+# ---- the parts
+
+# What the panel reads from Port, what a key does, and what is sent.
+logic() {
+	bun --jsx-runtime=classic --jsx-factory=h test \
+		./factory/checks/load.test.ts \
+		./factory/checks/step.test.ts \
+		./factory/checks/send.test.ts \
+		./factory/checks/wiring.test.ts
+}
+
+# What is on screen.
+draw() {
+	bun --jsx-runtime=classic --jsx-factory=h test \
+		./factory/checks/draw.test.ts \
+		./factory/checks/act.test.ts
+}
+
+# The whole panel inside Claude Code, as released.
+engine() {
+	copy_plugin "$temp/engine"
+	claude plugin test "$temp/engine"
+}
+
+# The same action tests with approve, reject and answer switched on, in the copy only.
+decides() {
+	copy_plugin "$temp/decides"
+	hooks=$temp/decides/factory/hooks
+	rm "$hooks/panel.test.tsx"
+	sed 's/DECIDES: boolean = false/DECIDES: boolean = true/' factory/hooks/kit.ts >"$hooks/kit.ts"
+	grep -q 'DECIDES: boolean = true' "$hooks/kit.ts"
+	claude plugin test "$temp/decides"
+}
+
+valid() {
+	claude plugin validate . --strict
+}
+
+# Copies the plugin to the folder $1, with the tests beside the code, where Claude Code looks for them.
+# The copy starts from with-test-commands.tsx, which adds commands for what the tests cannot raise by themselves.
+copy_plugin() {
+	hooks=$1/factory/hooks
+	mkdir "$1"
+	cp -R .claude-plugin .mcp.json skills factory "$1/"
+	rm -r "$1/factory/checks"
+	cp factory/checks/port.ts "$hooks/"
+	cp factory/checks/engine/*.tsx "$hooks/"
+	sed 's/register\.tsx/with-test-commands.tsx/' factory/hooks/hooks.json >"$hooks/hooks.json"
+	grep -q 'with-test-commands\.tsx' "$hooks/hooks.json"
+}
+
+# ---- run one part, or all of them
+
+if [ -n "$1" ]; then
+	"$1"
+	exit
+fi
+
+started=
+for part in logic draw engine decides valid; do
+	("$part") >"$temp/$part.txt" 2>&1 &
+	started="$started $part:$!"
+done
+
+failed=0
+for entry in $started; do
+	part=${entry%%:*}
+	process=${entry##*:}
+	if wait "$process"; then
+		echo "ok    $part"
+	else
+		echo "FAIL  $part"
+		tail -40 "$temp/$part.txt"
+		failed=1
+	fi
+done
+exit $failed

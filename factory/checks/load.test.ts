@@ -234,13 +234,6 @@ test('anything but a read is refused before it leaves', async () => {
 	expect(call('decide_work_item', {})).rejects.toThrow('not a read');
 	expect(n).toBe(1);
 });
-test('Port is called in one place, behind that check', async () => {
-	const code = await Bun.file(new URL('../hooks/register.tsx', import.meta.url)).text();
-	expect(code.split('mcp.call(').length).toBe(2);
-	for (const s of ['onlyReads(raw($, server))', 'calm(onlyReads(call))', 'calm(onlyWrites(call))'])
-		expect(code).toContain(s);
-	expect(code.match(/\braw\(/g)!.length).toBe(2);
-});
 test('addresses are encoded, not changed', () => {
 	expect(decodeURI(url('https://wiki.example/設計/計画'))).toBe('https://wiki.example/設計/計画');
 	expect(url('https://a.example/x?a=1&b=%20c#d')).toBe('https://a.example/x?a=1&b=%20c#d');
@@ -302,13 +295,6 @@ test('more than 1,000 open items: the person’s own are always there', async ()
 test('refused is not the same as down', () => {
 	expect(refused(new Error('Request failed with status code 401'))).toBe(true);
 	expect(refused(new Error('Request failed with status code 503'))).toBe(false);
-});
-test('signing out and closing are heard from Claude Code itself', async () => {
-	const code = await Bun.file(new URL('../hooks/register.tsx', import.meta.url)).text();
-	expect(code).toMatch(
-		/on\('state\.set', \{ plugin: 'engine', key: 'servers' \} as any, async [^\n]+\n\t\tconst r = await next\(e\);\n\t\tawait changed\(\$, e\.value/,
-	);
-	expect(code).toMatch(/on\('ui\.close', async [^\n]+\n\t\tif \(\(e as any\)\.id === PANE\) await closed\(\$\)/);
 });
 // A busy factory: many running items of other people, and two that wait for this person's role.
 const busy = async () => {

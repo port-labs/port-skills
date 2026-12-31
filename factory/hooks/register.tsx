@@ -1,34 +1,35 @@
 // Connects the panel to Claude Code: which Port to read, when to read it, and what a press does.
 // Nothing changes in Port unless the person turned actions on, and then only through dispatch().
-import { atom, read, update } from 'claude-code';
 import type { Register } from 'claude-code';
 import type { Bell, Data, Detail, Gate, Item, Job, Look, Nav, Order, Press, Region, Scope, View } from '../types';
 import { DARK, DECIDES, LIGHT, WORDS, count, cut, hiddenFrom, lineOffers, needsMe, offers } from './kit';
 import { fillRoles, loadAll, onlyReads, peek, pick, readItem, refused, squeeze, tidy, unread, webLink } from './load';
-import type { Call, RoleCache } from './load';
+import type { Call } from './load';
+import { memory } from './memory';
 import { complete, onlyWrites, send } from './send';
+import {
+	LOADING,
+	readBell,
+	readData,
+	readDetails,
+	readGate,
+	readNav,
+	readPress,
+	readView,
+	updateBell,
+	updateData,
+	updateDetails,
+	updateGate,
+	updateNav,
+	updatePress,
+	updateView,
+} from './state';
 import { START, click, orderOf, place, step } from './step';
 import type { Act } from './step';
 import { App } from './app';
 import { Setup, forAdmin } from './setup';
 
-const PANE = 'factory',
-	OPENING: Gate = { kind: 'loading' };
-const gate = atom({ plugin: 'port-skills', key: 'gate' } as const, OPENING);
-const data = atom({ plugin: 'port-skills', key: 'data' } as const, null);
-const details = atom({ plugin: 'port-skills', key: 'details' } as const, {});
-const view = atom({ plugin: 'port-skills', key: 'view' } as const, {
-	light: false,
-	full: false,
-	shown: false,
-	tips: false,
-	note: '',
-	acts: false,
-	jobs: [],
-});
-const nav = atom({ plugin: 'port-skills', key: 'nav' } as const, START);
-const press = atom({ plugin: 'port-skills', key: 'press' } as const, { n: 0, keys: [] });
-const bell = atom({ plugin: 'port-skills', key: 'bell' } as const, { ask: 0, fix: 0, top: '', key: '' });
+const PANE = 'factory';
 
 // ---- Port
 // Every call to Port goes through here. port() refuses a tool that is not a read before it leaves; only dispatch() uses the other one.
@@ -89,7 +90,7 @@ async function where($: any): Promise<Scope | Gate> {
 	// A connection that failed is not signed out. connect() never tries it again, but a call does, so go on and ask.
 	if (g.kind === 'down') {
 		const region = g.region ?? (eu.reason === 'failed' ? 'eu' : 'us'),
-			d = await read($, data),
+			d = await readData($),
 			server = d?.region === region ? d.key.split('|')[0] : await entry($, region, links[region].message);
 		return server ? { server, region, ...(g.other ? { other: g.other } : {}) } : g;
 	}
@@ -110,29 +111,17 @@ async function servers($: any): Promise<{ name: string; state: string }[]> {
 }
 
 // ---- loading
-// One load at a time counts: an overtaken one never writes. turn also moves on when the person picks another Port.
-// reminders: the person's own choice, with /factory quiet. quiet: nothing to look for in this Port, so checks pause.
-// asking: the server a load or check is reading from. picking: the person is choosing another Port, so nothing loads by itself.
-let turn = 0,
-	began = 0,
-	asking = '',
-	picking = false,
-	roles: RoleCache = new Map(),
-	command = 'factory',
-	reminders = true,
-	quiet = false;
-const reading = new Set<string>();
-const hush = ($: any) => update($, bell, (b: Bell) => ({ ...b, ask: 0, fix: 0, top: '', key: '' }));
+const hush = ($: any) => updateBell($, (b: Bell) => ({ ...b, ask: 0, fix: 0, top: '', key: '' }));
 // Everything that belongs to a person. The data goes first: a detail that is still on its way checks it.
-const forget = async ($: any, next: Gate = OPENING) => {
-	who++;
-	reading.clear();
-	roles.clear();
-	await update($, gate, () => next);
-	await update($, data, () => null);
-	await update($, details, () => ({}));
-	await update($, nav, (n: Nav) => ({ ...START, seen: n.seen }));
-	await update($, view, (v: View) => ({ ...v, jobs: [], note: '' }));
+const forget = async ($: any, next: Gate = LOADING) => {
+	memory.personNumber++;
+	memory.itemsBeingRead.clear();
+	memory.rolesByItem.clear();
+	await updateGate($, () => next);
+	await updateData($, () => null);
+	await updateDetails($, () => ({}));
+	await updateNav($, (n: Nav) => ({ ...START, seen: n.seen }));
+	await updateView($, (v: View) => ({ ...v, jobs: [], note: '' }));
 	await hush($);
 };
 // A call that never comes back must not hold a screen for ever.
@@ -151,74 +140,73 @@ async function within<T>($: any, ms: number, work: Promise<T>): Promise<T> {
 }
 async function load($: any, force = false) {
 	const now = await $.clock.now();
-	if (!force && (picking || (began && now - began < 45000))) return;
-	const mine = ++turn,
-		live = () => mine === turn;
-	began = now;
+	if (!force && (memory.isChoosingRegion || (memory.loadStartedAt && now - memory.loadStartedAt < 45000))) return;
+	const mine = ++memory.loadNumber,
+		live = () => mine === memory.loadNumber;
+	memory.loadStartedAt = now;
 	try {
-		if (!(await read($, data)) && (force || (await read($, gate)).kind === 'loading')) await update($, gate, () => OPENING);
+		if (!(await readData($)) && (force || (await readGate($)).kind === 'loading')) await updateGate($, () => LOADING);
 		$.clock.after(15000, async () => {
-			if (live() && began) await update($, gate, (g: Gate) => (g.kind === 'loading' ? { ...g, slow: true } : g));
+			if (live() && memory.loadStartedAt)
+				await updateGate($, (g: Gate) => (g.kind === 'loading' ? { ...g, slow: true } : g));
 		});
 		const on = await where($);
 		if (!live()) return;
-		const had: Data | null = await read($, data);
+		const had: Data | null = await readData($);
 		if ('kind' in on) {
 			// no Port to read: what was on screen may belong to a connection that is gone
 			if (on.kind === 'down' && had)
-				return void (await update($, data, (d: Data | null) => d && { ...d, error: on.message || 'No connection' }));
+				return void (await updateData($, (d: Data | null) => d && { ...d, error: on.message || 'No connection' }));
 			await forget($);
-			return void (await update($, gate, () => on));
+			return void (await updateGate($, () => on));
 		}
 		const known = async (key: string) => {
 			if (!live()) return;
-			const old = (await read($, data))?.key,
-				b = (await read($, bell)).key,
-				g = await read($, gate);
+			const old = (await readData($))?.key,
+				b = (await readBell($)).key,
+				g = await readGate($);
 			if ((old && old !== key) || (b && b !== key) || (g.me && !key.endsWith(`|${g.me}`))) await forget($);
 		};
 		if (had && !had.key.startsWith(`${on.server}|`)) await forget($);
-		asking = on.server;
+		memory.readingFrom = on.server;
 		try {
 			const call = port($, on.server),
-				got = await loadAll(call, on, now, roles, known);
+				got = await loadAll(call, on, now, memory.rolesByItem, known);
 			if (!live()) return;
 			if ('gate' in got) {
 				await forget($);
-				return void (await update($, gate, () => got.gate));
+				return void (await updateGate($, () => got.gate));
 			}
-			await update($, data, () => got.data);
+			await updateData($, () => got.data);
 			await post($);
-			await update($, gate, () => OPENING);
-			quiet = false;
+			await updateGate($, () => LOADING);
+			memory.nothingToCheck = false;
 			if (!(await kept($, 'region'))) await keep($, 'region', on.region);
 			await ring($, got.data);
-			if (!(await kept($, 'tips'))) await update($, view, (v: View) => ({ ...v, tips: true }));
-			const it = place(await read($, nav), got.data).it;
+			if (!(await kept($, 'tips'))) await updateView($, (v: View) => ({ ...v, tips: true }));
+			const it = place(await readNav($), got.data).it;
 			if (it) void look($, it.id, true);
-			const more = await fillRoles(call, got.data, roles);
+			const more = await fillRoles(call, got.data, memory.rolesByItem);
 			if (more && live()) {
-				await update($, data, () => more);
+				await updateData($, () => more);
 				await ring($, more);
 			}
 		} catch (err) {
 			if (!live()) return;
 			if (refused(err)) {
 				await forget($);
-				return void (await update(
+				return void (await updateGate(
 					$,
-					gate,
 					() => ({ kind: 'signin', region: on.region, server: on.server, ...(on.other ? { other: on.other } : {}) }) as Gate,
 				));
 			}
 			// The last numbers stay, marked as old: they came through this same connection, for this same person.
-			const old = await read($, data),
+			const old = await readData($),
 				message = tidy(err, 200);
-			if (old) await update($, data, (d: Data | null) => d && { ...d, error: message });
+			if (old) await updateData($, (d: Data | null) => d && { ...d, error: message });
 			else
-				await update(
+				await updateGate(
 					$,
-					gate,
 					() =>
 						({
 							kind: 'down',
@@ -231,27 +219,28 @@ async function load($: any, force = false) {
 		}
 	} finally {
 		if (live()) {
-			began = 0;
-			asking = '';
+			memory.loadStartedAt = 0;
+			memory.readingFrom = '';
 		}
 	}
 }
 async function look($: any, id: string, again = false) {
-	const d: Data | null = await read($, data),
+	const d: Data | null = await readData($),
 		i = d?.items.find((q: Item) => q.id === id),
-		had = (await read($, details))[id],
+		had = (await readDetails($))[id],
 		key = `${d?.key} ${id} ${i?.updated}`;
-	if (!d || !i || (had?.at === i.updated && had.ver === i.ver && !(had.error && again)) || reading.has(key)) return;
-	reading.add(key);
+	if (!d || !i || (had?.at === i.updated && had.ver === i.ver && !(had.error && again)) || memory.itemsBeingRead.has(key))
+		return;
+	memory.itemsBeingRead.add(key);
 	let x: Detail;
 	try {
 		x = await within($, 30000, readItem(port($, d.key.split('|')[0]!), d, i));
 	} catch (err) {
 		x = unread(i, String(err));
 	}
-	reading.delete(key);
-	if ((await read($, data))?.key !== d.key) return;
-	await update($, details, (m: Record<string, Detail>) => ({
+	memory.itemsBeingRead.delete(key);
+	if ((await readData($))?.key !== d.key) return;
+	await updateDetails($, (m: Record<string, Detail>) => ({
 		...Object.fromEntries(
 			Object.entries(m)
 				.filter(([k]) => k !== id)
@@ -259,51 +248,52 @@ async function look($: any, id: string, again = false) {
 		),
 		[id]: x,
 	}));
-	if ((await read($, data))?.key !== d.key)
-		await update($, details, (m: Record<string, Detail>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id))); // someone signed out in between
+	if ((await readData($))?.key !== d.key)
+		await updateDetails($, (m: Record<string, Detail>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== id))); // someone signed out in between
 }
 
 // ---- changing something in Port
-// acting: the person's own choice, with /factory actions on. who counts the changes of person or connection. ledger: everything sent since this code started,
-// with whose it is, so /clear cannot lose it and another person never sees it. armed: the last question that asked for a yes, and when it was drawn.
-let acting = false,
-	who = 0,
-	ledger: Job[] = [],
-	armed = { mark: '', at: 0 },
-	sending = false;
 const ARM = 500;
 const post = async ($: any) => {
-	const key = (await read($, data))?.key;
-	await update($, view, (v: View) => ({ ...v, acts: acting, jobs: ledger.filter((j) => j.key === key).slice(-30) }));
+	const key = (await readData($))?.key;
+	await updateView($, (v: View) => ({
+		...v,
+		acts: memory.actionsOn,
+		jobs: memory.sentActions.filter((j) => j.key === key).slice(-30),
+	}));
 };
 const markOf = (o: Order | null) =>
 	o ? JSON.stringify([o.verb, o.id, o.key, o.ver, o.run, o.cp, o.seen, o.words, Object.entries(o.fields)]) : '';
 // A yes counts only when its question has been on screen for a moment: pasted text and keys typed ahead can hold a y.
 async function arm($: any, n: Nav) {
-	const mark = markOf(orderOf(n, n.hold ? (await read($, details))[n.hold.id] : undefined));
-	if (mark !== armed.mark) armed = { mark, at: await $.clock.now() };
+	const mark = markOf(orderOf(n, n.hold ? (await readDetails($))[n.hold.id] : undefined));
+	if (mark !== memory.confirmation.mark) memory.confirmation = { mark, at: await $.clock.now() };
 }
 // The drawing only asks. Everything it says is checked again here, with what this side knows.
-async function dispatch($: any, o: Order, { mark, at }: typeof armed) {
+async function dispatch($: any, o: Order, { mark, at }: typeof memory.confirmation) {
 	// the last one is the question that was open when the yes came
 	const now = await $.clock.now(),
 		choice = await kept($, 'actions'); // another window may have turned them off
-	if (choice === false && acting) {
-		acting = false;
+	if (choice === false && memory.actionsOn) {
+		memory.actionsOn = false;
 		await post($);
 		return note($, 'Actions were turned off in another window. Nothing was sent.', true, true);
 	}
-	const d: Data | null = await read($, data),
-		x: Detail | undefined = (await read($, details))[o.id],
+	const d: Data | null = await readData($),
+		x: Detail | undefined = (await readDetails($))[o.id],
 		stop = (text: string) => note($, `${text} Nothing was sent.`, true, true);
-	if (!acting || !d || o.key !== d.key) return;
+	if (!memory.actionsOn || !d || o.key !== d.key) return;
 	if (d.error) return stop('Port is not answering.');
-	if (ledger.some((j) => j.state === 'sending' && j.key === o.key && j.id === o.id && j.run === o.run && j.verb === o.verb))
+	if (
+		memory.sentActions.some(
+			(j) => j.state === 'sending' && j.key === o.key && j.id === o.id && j.run === o.run && j.verb === o.verb,
+		)
+	)
 		return; // the same yes, pressed twice
-	if (sending) return stop('The last action is not finished yet.');
+	if (memory.isSending) return stop('The last action is not finished yet.');
 	if (mark !== markOf(o)) return stop('That was not confirmed.');
 	if (now - at < ARM) return stop('That yes came too fast to be sure it was meant.');
-	const may = { acts: acting, jobs: ledger.filter((j) => j.key === d.key) },
+	const may = { acts: memory.actionsOn, jobs: memory.sentActions.filter((j) => j.key === d.key) },
 		line = o.verb === 'pause' || o.verb === 'resume',
 		l = d.lines.find((l) => l.id === o.id),
 		i = d.items.find((i) => i.id === o.id);
@@ -317,8 +307,8 @@ async function dispatch($: any, o: Order, { mark, at }: typeof armed) {
 			(x.ask?.seen ?? '') === o.seen;
 	if (!fits) return stop('It changed in Port since you read it.');
 	if (o.words.length > (WORDS[o.verb]?.most ?? 0) || !complete(o)) return stop('Something is missing.');
-	sending = true;
-	const mine = who,
+	memory.isSending = true;
+	const mine = memory.personNumber,
 		server = d.key.split('|')[0]!,
 		job: Job = { key: d.key, verb: o.verb, id: o.id, run: o.run, cp: o.cp, state: 'sending', say: 'Sending…', at: now };
 	const call = raw($, server),
@@ -326,7 +316,7 @@ async function dispatch($: any, o: Order, { mark, at }: typeof armed) {
 			(c: Call): Call =>
 			(tool, args) =>
 				within($, 30000, c(tool, args));
-	ledger = [...ledger, job].slice(-200);
+	memory.sentActions = [...memory.sentActions, job].slice(-200);
 	let end: Pick<Job, 'state' | 'say'>;
 	try {
 		await post($);
@@ -338,20 +328,18 @@ async function dispatch($: any, o: Order, { mark, at }: typeof armed) {
 				new Promise<void>((r) => {
 					$.clock.after(ms, () => r());
 				}),
-			live: async () => mine === who && acting,
+			live: async () => mine === memory.personNumber && memory.actionsOn,
 		});
 	} catch {
 		end = { state: 'unsure', say: 'Something went wrong. Check it in Port before you try again.' };
 	} finally {
-		sending = false;
+		memory.isSending = false;
 	}
-	ledger = ledger.map((j) => (j === job ? { ...job, ...end } : j));
-	if ((await read($, data))?.key !== d.key) return; // someone else is on screen now
+	memory.sentActions = memory.sentActions.map((j) => (j === job ? { ...job, ...end } : j));
+	if ((await readData($))?.key !== d.key) return; // someone else is on screen now
 	await post($);
 	if (!line)
-		await update($, details, (m: Record<string, Detail>) =>
-			Object.fromEntries(Object.entries(m).filter(([k]) => k !== o.id)),
-		);
+		await updateDetails($, (m: Record<string, Detail>) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== o.id)));
 	await note($, end.say, end.state !== 'done', end.state !== 'done');
 	await load($, true);
 }
@@ -361,7 +349,7 @@ const DECIDING = /^mcp__.+__((decide|cancel|delete)_work_item|submit_input_node_
 // ---- the line above the prompt
 const ring = async ($: any, d: Data) => {
 	const m = needsMe(d.items);
-	await update($, bell, (b: Bell) => ({
+	await updateBell($, (b: Bell) => ({
 		...b,
 		ask: m.ask.length,
 		fix: m.fix.length,
@@ -378,52 +366,49 @@ const surfaces = async ($: any): Promise<readonly string[]> => {
 	}
 };
 async function check($: any) {
-	if (!reminders || quiet || (await read($, view)).shown || !(await surfaces($)).length) return;
-	const mine = turn,
-		live = () => mine === turn; // signing out, another Port or a load of the panel overtakes a check
+	if (!memory.remindersOn || memory.nothingToCheck || (await readView($)).shown || !(await surfaces($)).length) return;
+	const mine = memory.loadNumber,
+		live = () => mine === memory.loadNumber; // signing out, another Port or a load of the panel overtakes a check
 	try {
 		const on = await where($);
 		if (!live()) return;
 		if ('kind' in on) {
 			if (on.kind !== 'down') {
-				quiet = true;
+				memory.nothingToCheck = true;
 				await hush($);
 			}
 			return;
 		}
-		asking = on.server;
-		const n = await peek(port($, on.server), on, roles, async (key) => {
-			if (live() && (await read($, bell)).key !== key) await hush($);
+		memory.readingFrom = on.server;
+		const n = await peek(port($, on.server), on, memory.rolesByItem, async (key) => {
+			if (live() && (await readBell($)).key !== key) await hush($);
 		});
 		if (!live()) return;
 		if (!n) {
-			quiet = true;
+			memory.nothingToCheck = true;
 			await hush($);
-		} else await update($, bell, (b: Bell) => ({ ...b, ...n }));
+		} else await updateBell($, (b: Bell) => ({ ...b, ...n }));
 	} catch (err) {
 		if (live() && refused(err)) await hush($); /* otherwise the next check tries again */
 	} finally {
-		if (live()) asking = '';
+		if (live()) memory.readingFrom = '';
 	}
 }
 
 // ---- the panel
-let timer: any,
-	bellTimer: any,
-	ticks = 0;
 function start($: any) {
-	timer?.cancel?.();
-	ticks = 0;
+	memory.panelTimer?.cancel?.();
+	memory.timerTicks = 0;
 	// Every minute, and every 10 seconds while someone is signing in.
-	timer = $.clock.every(10000, async () => {
-		ticks++;
-		if (ticks % 6 === 0 || (!(await read($, data)) && (await read($, gate)).kind === 'signin')) await load($);
+	memory.panelTimer = $.clock.every(10000, async () => {
+		memory.timerTicks++;
+		if (memory.timerTicks % 6 === 0 || (!(await readData($)) && (await readGate($)).kind === 'signin')) await load($);
 	});
 }
 const show = async ($: any, full: boolean, focus = true) => {
-	const { light } = await read($, view),
+	const { light } = await readView($),
 		inApp = !(await surfaces($)).includes('terminal');
-	await update($, view, (v: View) => ({ ...v, full, shown: true }));
+	await updateView($, (v: View) => ({ ...v, full, shown: true }));
 	await $.ui.open({
 		id: PANE,
 		title: 'Port factory',
@@ -433,27 +418,26 @@ const show = async ($: any, full: boolean, focus = true) => {
 	} as any);
 };
 // After /clear, /resume, /branch or a reload the pane is still there, but its values or its timer are gone.
-let waking = false;
 function wake($: any, blank: boolean, shown: boolean) {
-	if (waking || (timer && shown && (!blank || began))) return;
-	waking = true;
+	if (memory.isWaking || (memory.panelTimer && shown && (!blank || memory.loadStartedAt))) return;
+	memory.isWaking = true;
 	$.clock.after(1, async () => {
 		try {
 			await colours($);
-			await update($, view, (v: View) => ({ ...v, shown: true }));
-			if (!timer) start($);
-			if (blank) picking = false;
+			await updateView($, (v: View) => ({ ...v, shown: true }));
+			if (!memory.panelTimer) start($);
+			if (blank) memory.isChoosingRegion = false;
 			await load($);
 		} finally {
-			waking = false;
+			memory.isWaking = false;
 		}
 	});
 }
-async function closed($: any) {
-	timer?.cancel?.();
-	timer = undefined;
-	picking = false;
-	await update($, view, (v: View) => ({ ...v, shown: false, note: '' }));
+export async function closed($: any) {
+	memory.panelTimer?.cancel?.();
+	memory.panelTimer = undefined;
+	memory.isChoosingRegion = false;
+	await updateView($, (v: View) => ({ ...v, shown: false, note: '' }));
 	await seenTips($);
 }
 const colours = async ($: any) => {
@@ -464,25 +448,23 @@ const colours = async ($: any) => {
 			theme = String((await $.config.list()).find((r: any) => r.key === 'theme')?.value ?? '');
 		} catch {}
 	const light = look === 'light' || (look !== 'dark' && /^light/.test(theme));
-	await update($, view, (v: View) => ({ ...v, light }));
+	await updateView($, (v: View) => ({ ...v, light }));
 	await post($);
 };
 // A message goes away by itself, unless it holds something to copy by hand: that one stays until the next press.
-let notes = 0,
-	stuck = false;
 async function note($: any, text: string, stay = false, bad = false) {
-	const n = ++notes;
-	stuck = stay;
-	await update($, view, (v: View) => ({ ...v, note: text, bad }));
+	const n = ++memory.noticeNumber;
+	memory.noticeStays = stay;
+	await updateView($, (v: View) => ({ ...v, note: text, bad }));
 	if (!stay)
 		$.clock.after(6000, async () => {
-			if (n === notes) await update($, view, (v: View) => ({ ...v, note: '' }));
+			if (n === memory.noticeNumber) await updateView($, (v: View) => ({ ...v, note: '' }));
 		});
 }
 const unstick = async ($: any) => {
-	if (stuck) {
-		stuck = false;
-		await update($, view, (v: View) => ({ ...v, note: '' }));
+	if (memory.noticeStays) {
+		memory.noticeStays = false;
+		await updateView($, (v: View) => ({ ...v, note: '' }));
 	}
 };
 // In the terminal the browser is opened by the system. In the app the links are the app's own.
@@ -517,13 +499,13 @@ async function copy($: any, text: string, surface: string | undefined, said = 'L
 	await note($, ok ? said : `Copy this yourself: ${text}`, !ok);
 }
 const seenTips = async ($: any) => {
-	if ((await read($, view)).tips) {
-		await update($, view, (v: View) => ({ ...v, tips: false }));
+	if ((await readView($)).tips) {
+		await updateView($, (v: View) => ({ ...v, tips: false }));
 		await keep($, 'tips', true);
 	}
 };
 async function act($: any, a: Act | null | undefined, surface?: string, was = { mark: '', at: 0 }) {
-	const d: Data | null = await read($, data);
+	const d: Data | null = await readData($);
 	if (a?.open && d) {
 		const url = 'url' in a.open ? a.open.url : webLink(d.region, d.orgId, a.open.kind, a.open.id);
 		await (a.copy ? copy($, url, surface) : browse($, url));
@@ -534,16 +516,16 @@ async function act($: any, a: Act | null | undefined, surface?: string, was = { 
 	if (a?.send) void dispatch($, a.send, was);
 }
 async function choose($: any, region: Region | null) {
-	turn++;
-	began = 0;
-	quiet = false;
-	picking = !region;
+	memory.loadNumber++;
+	memory.loadStartedAt = 0;
+	memory.nothingToCheck = false;
+	memory.isChoosingRegion = !region;
 	if (region) await keep($, 'region', region);
 	else
 		try {
 			await $.store.delete('region');
 		} catch {}
-	await forget($, region ? OPENING : { kind: 'region' });
+	await forget($, region ? LOADING : { kind: 'region' });
 	if (region) await load($, true);
 }
 // One press on a screen that comes before the factory.
@@ -552,21 +534,21 @@ async function setup($: any, key: string, surface: string, url?: string) {
 	if (key === 'eu' || key === 'us') return choose($, key);
 	if (key === 'region') return choose($, null);
 	if (key === 'admin')
-		return copy($, forAdmin((await read($, gate)).org ?? ''), surface, 'Message copied. Paste it to your Port admin.');
+		return copy($, forAdmin((await readGate($)).org ?? ''), surface, 'Message copied. Paste it to your Port admin.');
 	if (url) return browse($, url);
 	return load($, true);
 }
 // One press in the app: the same step() as a key in the terminal.
 async function go($: any, key: string, surface: string) {
-	const d = await read($, data),
-		det = await read($, details);
+	const d = await readData($),
+		det = await readDetails($);
 	if (!d) return;
-	const was = armed;
+	const was = memory.confirmation;
 	await unstick($);
-	const v: View = await read($, view),
-		n: Nav = click(await read($, nav), key),
+	const v: View = await readView($),
+		n: Nav = click(await readNav($), key),
 		r = step(n, key, d, det, 0, v);
-	await update($, nav, () => r.s);
+	await updateNav($, () => r.s);
 	await arm($, r.s);
 	if (r.s.read && r.s.sel) void look($, r.s.sel);
 	if (r.s.read !== n.read || r.s.tab !== n.tab)
@@ -577,44 +559,44 @@ async function go($: any, key: string, surface: string) {
 // The question goes after whatever the person was already typing.
 const ask = ($: any, text: string) => $.prompt.fill({ text: ` ${text}`, mode: 'append' });
 // Signing in, out, or as someone else happens in /mcp: notice it, and never leave the last person's work on screen.
-async function changed($: any, all: { name: string; state: string }[]) {
+export async function changed($: any, all: { name: string; state: string }[]) {
 	const out = (key = '') =>
 		all.some((s) => s.name === key.split('|')[0] && (s.state === 'needs-auth' || s.state === 'disabled'));
-	const g = await read($, gate);
-	if (out((await read($, data))?.key) || out((await read($, bell)).key) || out(asking) || (g.me && out(g.server))) {
-		turn++;
-		began = 0;
-		asking = '';
+	const g = await readGate($);
+	if (out((await readData($))?.key) || out((await readBell($)).key) || out(memory.readingFrom) || (g.me && out(g.server))) {
+		memory.loadNumber++;
+		memory.loadStartedAt = 0;
+		memory.readingFrom = '';
 		await forget($);
 	}
-	if (!(await read($, view)).shown) quiet = false;
-	else if (!(await read($, data)) && all.some((s) => /port/i.test(s.name))) $.clock.after(200, () => load($));
+	if (!(await readView($)).shown) memory.nothingToCheck = false;
+	else if (!(await readData($)) && all.some((s) => /port/i.test(s.name))) $.clock.after(200, () => load($));
 }
 
 export const register: Register = (on) => {
 	on('session.start', async ($, e, next) => {
 		// Someone's own /factory stays theirs: then the panel is /port-factory.
 		try {
-			command = (await $.command.list()).some((c: any) => c.name === 'factory' && c.source === 'user')
+			memory.commandName = (await $.command.list()).some((c: any) => c.name === 'factory' && c.source === 'user')
 				? 'port-factory'
 				: 'factory';
 		} catch {
-			command = 'factory';
+			memory.commandName = 'factory';
 		}
 		try {
 			await $.command.register({
-				name: command,
+				name: memory.commandName,
 				description: 'Your Port factory: what waits on you, all work, and the lines (beta)',
 				argumentHint: '[full] [light|dark] [eu|us] [quiet|remind] [actions on|off] [help]',
 				immediate: true,
 			} as any);
 		} catch {}
-		reminders = !(await kept($, 'quiet'));
-		acting = (await kept($, 'actions')) === true;
-		// A reload empties the ledger, not the session. What was on its way then may have gone through.
-		if (!ledger.length) {
-			const d: Data | null = await read($, data);
-			ledger = ((await read($, view)).jobs ?? [])
+		memory.remindersOn = !(await kept($, 'quiet'));
+		memory.actionsOn = (await kept($, 'actions')) === true;
+		// A reload empties sentActions, not the session. What was on its way then may have gone through.
+		if (!memory.sentActions.length) {
+			const d: Data | null = await readData($);
+			memory.sentActions = ((await readView($)).jobs ?? [])
 				.filter((j) => d && j.key === d.key)
 				.map((j): Job =>
 					j.state === 'sending'
@@ -627,31 +609,31 @@ export const register: Register = (on) => {
 				);
 		}
 		await post($);
-		quiet = false;
-		bellTimer?.cancel?.();
-		bellTimer = $.clock.every(300000, () => check($));
+		memory.nothingToCheck = false;
+		memory.reminderTimer?.cancel?.();
+		memory.reminderTimer = $.clock.every(300000, () => check($));
 		$.clock.after(1500, () => check($));
 		return next(e);
 	});
 
 	for (const name of ['factory', 'port-factory'])
 		on('command.run', { command: name }, async ($, e, next) => {
-			if (name !== command) return next(e);
+			if (name !== memory.commandName) return next(e);
 			const words = (e.args ?? '').toLowerCase().split(/\s+/),
 				look = words.find((w: string) => w === 'light' || w === 'dark'),
 				region = REGIONS.find((r) => words.includes(r));
 			if (words.includes('quiet') || words.includes('remind')) {
-				reminders = words.includes('remind');
-				quiet = false;
-				const saved = await keep($, 'quiet', !reminders),
+				memory.remindersOn = words.includes('remind');
+				memory.nothingToCheck = false;
+				const saved = await keep($, 'quiet', !memory.remindersOn),
 					only = saved ? '' : ' This could not be saved, so it is for this session only.';
 				await hush($);
-				if (reminders) void check($);
+				if (memory.remindersOn) void check($);
 				return {
 					text:
-						(reminders
-							? `Reminders are on: one line above the prompt when something in Port waits for you. To turn them off, type /${command} quiet`
-							: `Reminders are off. /${command} still opens the panel. To turn them on again, type /${command} remind`) +
+						(memory.remindersOn
+							? `Reminders are on: one line above the prompt when something in Port waits for you. To turn them off, type /${memory.commandName} quiet`
+							: `Reminders are off. /${memory.commandName} still opens the panel. To turn them on again, type /${memory.commandName} remind`) +
 						only,
 				};
 			}
@@ -665,27 +647,27 @@ export const register: Register = (on) => {
 					return { text: 'Only you can turn actions on or off, not another plugin.' };
 				if (yes === off)
 					return {
-						text: `Actions are ${acting ? 'on' : 'off'}. Type /${command} actions ${acting ? 'off' : 'on'} to turn them ${acting ? 'off' : 'on'}.`,
+						text: `Actions are ${memory.actionsOn ? 'on' : 'off'}. Type /${memory.commandName} actions ${memory.actionsOn ? 'off' : 'on'} to turn them ${memory.actionsOn ? 'off' : 'on'}.`,
 					};
-				acting = yes;
+				memory.actionsOn = yes;
 				const saved = await keep($, 'actions', yes),
 					only = saved ? '' : ' This could not be saved, so it is for this session only.';
 				await post($);
 				return {
 					text:
 						(yes
-							? `Actions are on. From /${command} you can now ${what}. Each action asks you to confirm, and Port checks that you are allowed to. When Claude wants to decide, cancel or delete a work item, Claude Code asks you first. To go back to read-only, type /${command} actions off`
-							: `Actions are off. /${command} only reads from Port. To turn them on again, type /${command} actions on`) +
+							? `Actions are on. From /${memory.commandName} you can now ${what}. Each action asks you to confirm, and Port checks that you are allowed to. When Claude wants to decide, cancel or delete a work item, Claude Code asks you first. To go back to read-only, type /${memory.commandName} actions off`
+							: `Actions are off. /${memory.commandName} only reads from Port. To turn them on again, type /${memory.commandName} actions on`) +
 						only,
 				};
 			}
 			if (look) await keep($, 'look', look);
 			await colours($);
-			if (words.includes('help')) await update($, view, (v: View) => ({ ...v, tips: true }));
+			if (words.includes('help')) await updateView($, (v: View) => ({ ...v, tips: true }));
 			await show($, words.includes('full'));
 			start($);
-			picking = false;
-			if (region && region !== (await read($, data))?.region) void choose($, region);
+			memory.isChoosingRegion = false;
+			if (region && region !== (await readData($))?.region) void choose($, region);
 			else {
 				if (region) await keep($, 'region', region);
 				void load($);
@@ -695,7 +677,7 @@ export const register: Register = (on) => {
 
 	on('tool.check', { tool: DECIDING } as any, async ($: any, e: any, next: any) => {
 		const r = await next(e),
-			live = acting || (await kept($, 'actions')) === true;
+			live = memory.actionsOn || (await kept($, 'actions')) === true;
 		return !live || r.decision === 'deny'
 			? r
 			: {
@@ -703,7 +685,7 @@ export const register: Register = (on) => {
 					reason: `${/(cancel|delete)_work_item$/.test(e.tool) ? 'This cancels or deletes a Port work item.' : 'This decides something in Port for you.'} Only you can confirm it, because you turned factory actions on.`,
 				};
 	}).catch((_: any, e: any, next: any) =>
-		acting ? { decision: 'deny', reason: 'The person could not be asked.' } : next(e),
+		memory.actionsOn ? { decision: 'deny', reason: 'The person could not be asked.' } : next(e),
 	);
 
 	on('ui.close', async ($, e, next) => {
@@ -720,12 +702,12 @@ export const register: Register = (on) => {
 	on('ui.message', async ($, e, next) => {
 		const m = e.data as any,
 			whose = m?.nav?.who;
-		if (whose && whose !== (await read($, data))?.key) return next(e); // from the screen of someone who has left
+		if (whose && whose !== (await readData($))?.key) return next(e); // from the screen of someone who has left
 		const a = m?.act as Act | null,
-			was = armed;
+			was = memory.confirmation;
 		if (m?.nav) await unstick($);
 		if (m?.nav) {
-			await update($, nav, () => m.nav as Nav);
+			await updateNav($, () => m.nav as Nav);
 			await arm($, m.nav);
 		}
 		if (typeof m?.sel === 'string' && m.sel) void look($, m.sel);
@@ -744,12 +726,12 @@ export const register: Register = (on) => {
 		const El: any = $.ui.resolve(e),
 			{ Box, Text } = El,
 			app = e.surface !== 'terminal';
-		const d = await read($, data),
-			det = await read($, details),
-			v = await read($, view),
-			n = await read($, nav),
-			k = await read($, press),
-			g = await read($, gate),
+		const d = await readData($),
+			det = await readDetails($),
+			v = await readView($),
+			n = await readNav($),
+			k = await readPress($),
+			g = await readGate($),
 			p = v.light ? LIGHT : DARK;
 		wake($, !d && g.kind === 'loading', v.shown);
 		if (!d)
@@ -761,11 +743,11 @@ export const register: Register = (on) => {
 				{
 					go: (key: string) => go($, key, e.surface),
 					type: (t: string) =>
-						update($, nav, (y: Nav) =>
+						updateNav($, (y: Nav) =>
 							y.mode === 'note' || y.mode === 'form' ? { ...y, note: t.slice(0, WORDS[y.hold!.verb]?.most ?? 4000) } : y,
 						),
 					find: (t: string) =>
-						update($, nav, (y: Nav) => ({ ...y, tab: 1, q: t, sel: '', read: false, hold: null, mode: '' as const })),
+						updateNav($, (y: Nav) => ({ ...y, tab: 1, q: t, sel: '', read: false, hold: null, mode: '' as const })),
 				},
 			);
 		// The item on screen always gets its details; earlier ones only while there is room.
@@ -812,19 +794,19 @@ export const register: Register = (on) => {
 	// Beside the chat the pane has the keys, not the drawing: pass each one on.
 	on('ui.key', { component: 'Pane' } as any, async ($, e, next) => {
 		const q = e as any;
-		if (q.requestId !== PANE || q.ctrl || q.meta || q.key === 'escape' || q.key === 'tab' || !(await read($, data)))
+		if (q.requestId !== PANE || q.ctrl || q.meta || q.key === 'escape' || q.key === 'tab' || !(await readData($)))
 			return next(e);
-		if (q.key === 'f' && ['', 'help'].includes((await read($, nav)).mode)) return next(e); // the button below has it: only a press may take the whole window
-		await update($, press, (x: Press) => ({ n: x.n + 1, keys: [...x.keys, q.key].slice(-30) }));
+		if (q.key === 'f' && ['', 'help'].includes((await readNav($)).mode)) return next(e); // the button below has it: only a press may take the whole window
+		await updatePress($, (x: Press) => ({ n: x.n + 1, keys: [...x.keys, q.key].slice(-30) }));
 		return {};
 	});
 
 	// One quiet row above the prompt, only when something needs this person.
 	on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-		const v = await read($, view),
-			b = await read($, bell),
+		const v = await readView($),
+			b = await readBell($),
 			n = b.ask + b.fix;
-		if (!reminders || e.props.hasSurvey || v.shown || !n) return next(e);
+		if (!memory.remindersOn || e.props.hasSurvey || v.shown || !n) return next(e);
 		const { Box, Text } = $.ui.resolve(e) as any;
 		const say = [b.ask && count(b.ask, 'decision'), b.fix && count(b.fix, 'failed item')].filter(Boolean).join(' and ');
 		return (
@@ -834,7 +816,7 @@ export const register: Register = (on) => {
 					<Text dimColor>
 						{cut(b.top, 50)}
 						{'  /'}
-						{command}
+						{memory.commandName}
 					</Text>
 				</Text>
 			</Box>
