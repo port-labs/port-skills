@@ -22,12 +22,18 @@ function functionCode(name: string) {
 
 test('signing out and closing are heard from Claude Code itself', () => {
 	const register = withoutSpaces(files.find(({ name }) => name === 'register.tsx')!.code);
-	// First the change itself, with next(e). Then changed() looks at the new servers.
+	// First the change itself, with next(event). Then serversChanged() looks at the new servers.
 	expect(register).toMatch(
-		/on\('state\.set',\{plugin:'engine',key:'servers'\}[^{}]*=>\{const(\w+)=awaitnext\(e\);awaitchanged\(\$,e\.value\b/,
+		/on\('state\.set',\{plugin:'engine',key:'servers'\}[^{}]*=>\{const(\w+)=awaitnext\(event\);awaitserversChanged\(\$,event\.value\b/,
 	);
 	// Only for this pane: other plugins have panes too.
-	expect(register).toMatch(/on\('ui\.close',[^{}]*=>\{if\((\(easany\)|e)\.id===PANE\)\{?awaitclosed\(\$\)/);
+	expect(register).toMatch(/on\('ui\.close',[^{}]*=>\{if\(event\.id===PANE\)\{?awaitpaneClosed\(\$\)/);
+	// The id in the matchers is the one that the panel opens.
+	const pane = withoutSpaces(files.find(({ name }) => name === 'pane.ts')!.code);
+	const matchedId = /constPANE(?::typeofPANE_ID)?='([^']+)'/.exec(register)?.[1];
+	const openedId = /constPANE_ID='([^']+)'/.exec(pane)?.[1];
+	expect(matchedId).toBeDefined();
+	expect(openedId).toBe(matchedId);
 });
 
 test('Port is called in one place, behind the check that it is a read', () => {
@@ -39,6 +45,16 @@ test('Port is called in one place, behind the check that it is a read', () => {
 	// The function that makes the call is the last one that starts at the top level before it.
 	const before = caller!.code.slice(0, caller!.code.search(/mcp\s*\.\s*call\s*\(/));
 	const callPort = [...before.matchAll(/^(?:export )?(?:async )?(?:function|const) (\w+)/gm)].at(-1)![1]!;
+
+	// Under a second name a use would not be counted below. So other files import it by its own name, and nothing hands it on.
+	const module = `['"]\\./${caller!.name.replace(/\.tsx?$/, '')}(\\.tsx?)?['"]`;
+	const wholeModule = new RegExp(`(import\\s*\\*[^;]*from|import\\s*\\(|export\\s*[*{][^;]*from)\\s*${module}`);
+	const plainImport = new RegExp(`import\\s*\\{(?![^}]*\\b${callPort}\\s+as\\b)[^}]*\\}`, 'g');
+	const otherThanCall = new RegExp(`\\b${callPort}\\b(?!\\s*\\()`);
+	for (const { name, code } of files) {
+		expect(code, name).not.toMatch(wholeModule);
+		expect(code.replace(plainImport, ''), name).not.toMatch(otherThanCall);
+	}
 
 	// Another file can have a function with the same name, so only files that import this one count.
 	const imports = new RegExp(`import\\s*\\{[^}]*\\b${callPort}\\b[^}]*\\}`);
@@ -54,7 +70,7 @@ test('Port is called in one place, behind the check that it is a read', () => {
 	// The other one is in dispatch(), which splits it in a part that only reads and a part that only writes, each with a time limit.
 	const dispatch = withoutSpaces(functionCode('dispatch'));
 	expect(dispatch).toContain(`call=${callPort}($,server)`);
-	expect(dispatch).toContain('read:calm(onlyReads(call))');
-	expect(dispatch).toContain('write:calm(onlyWrites(call))');
-	expect(dispatch).toMatch(/calm=[^;]*=>within\(\$,30000,/);
+	expect(dispatch).toContain('read:timeLimited(onlyReads(call))');
+	expect(dispatch).toContain('write:timeLimited(onlyWrites(call))');
+	expect(dispatch).toMatch(/timeLimited=[^;]*=>withTimeLimit\(\$,30000,/);
 });

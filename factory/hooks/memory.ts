@@ -1,5 +1,6 @@
 // What this code remembers between two events. A reload empties it, and /clear does not: state.ts is the other way round.
 // Any await can let another event change it. So read memory.x at the moment you need it, and copy it before an await only to see whether it changed.
+// One exception, for safety: a press copies `confirmation` first and uses that copy after its awaits, so a yes counts only for the question it answered. A fresh read could be the next question.
 import type { Timer } from 'claude-code';
 import type { Job } from '../types';
 import type { RoleCache } from './read-port';
@@ -24,7 +25,7 @@ export const memory = {
 	commandName: 'factory',
 	// The person's own choice, with /factory quiet.
 	remindersOn: true,
-	// Nothing to look for in this Port, so checks pause.
+	// Nothing to look for in this Port, or the person is signed out or has not chosen a region, so checks pause.
 	nothingToCheck: false,
 
 	// ---- changing something in Port
@@ -52,12 +53,12 @@ export const memory = {
 	// ---- short messages
 	// Counts the messages, so an old one's timer does not take a newer one away.
 	noticeNumber: 0,
-	// The message holds something to copy by hand: it stays until the next press.
+	// The message stays until the next press: something to copy, or news about an action.
 	noticeStays: false,
 };
 
-// What a reload does to the actions. Only the tests call it, because they cannot reload the code.
-export function forgetSentActions(): void {
+// What a reload does to the actions: they are off, and nothing is sent, asked or on its way. Only the tests call it, because they cannot reload the code.
+export function forgetActions(): void {
 	memory.sentActions = [];
 	memory.actionsOn = false;
 	memory.confirmation = { mark: '', at: 0 };

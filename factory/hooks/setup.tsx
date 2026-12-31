@@ -1,231 +1,302 @@
 // Everything a person can meet before their factory is on screen: signing in, waiting, and each thing that can be in the way.
-// say() decides the words once; Setup draws them in the terminal and in the app.
+// say() decides the words once; Setup() draws them in the terminal and in the app.
 import type { Gate, Region } from '../types';
 import { APP } from './port-text';
 import { DARK, LIGHT } from './theme';
+import type { Palette } from './theme';
 
-export const DOCS = 'https://docs.port.io/factory-lines/overview/',
-	GUIDE = 'https://docs.port.io/factory-lines/build-factory-lines/set-up-the-line/create-a-line/',
-	SUPPORT = 'https://support.port.io/',
-	PERMISSIONS = 'https://docs.port.io/factory-lines/build-factory-lines/permissions/';
+export const DOCS = 'https://docs.port.io/factory-lines/overview/';
+const GUIDE = 'https://docs.port.io/factory-lines/build-factory-lines/set-up-the-line/create-a-line/';
+const SUPPORT = 'https://support.port.io/';
+const PERMISSIONS = 'https://docs.port.io/factory-lines/build-factory-lines/permissions/';
 export const PLACE: Record<Region, string> = { eu: 'Europe', us: 'United States' };
-// key: what press() gets. url: a page to open instead.
+
+// key: what pressSetup() gets. hot: the key that presses it in the terminal. url: a page to open instead.
 export type Choice = { key: string; label: string; hot: string; url?: string };
+// detail: a last line in small print.
 export type Words = { title: string; text: string[]; steps?: string[]; choices: Choice[]; detail?: string };
 
 export const forAdmin = (org: string, what = 'factory data') =>
 	`Hi, could you let me read ${what} in Port${org ? ` (${org})` : ''}? My role needs read permission on the factory blueprints: work items, factory lines, factory stages and stage runs. How to set it: ${PERMISSIONS}`;
 
-const again: Choice = { key: 'again', label: 'Try again', hot: 'g' };
-const other = (g: Gate): Choice[] =>
-	g.other
-		? [{ key: g.other, label: `Use ${APP[g.other]} instead`, hot: g.other === 'eu' ? '1' : '2' }]
-		: g.region
-			? [{ key: 'region', label: 'Use another Port address', hot: 'r' }]
-			: [];
-const both: Choice[] = [
+// ---- the choices
+const TRY_AGAIN: Choice = { key: 'again', label: 'Try again', hot: 'g' };
+const BOTH_REGIONS: Choice[] = [
 	{ key: 'eu', label: `${APP.eu}  (${PLACE.eu})`, hot: '1' },
 	{ key: 'us', label: `${APP.us}  (${PLACE.us})`, hot: '2' },
 ];
 
-export function say(g: Gate, inApp: boolean): Words {
-	const org = g.org || 'this organization',
-		entry =
-			g.server || `port-${g.region ?? 'eu'} (or your own entry for ${g.region === 'us' ? 'mcp.us.port.io' : 'mcp.port.io'})`;
-	switch (g.kind) {
+// The way to the other Port: directly when it is connected too, or else by choosing an address again.
+function otherPortChoices(gate: Gate): Choice[] {
+	if (gate.other)
+		return [{ key: gate.other, label: `Use ${APP[gate.other]} instead`, hot: gate.other === 'eu' ? '1' : '2' }];
+	if (gate.region) return [{ key: 'region', label: 'Use another Port address', hot: 'r' }];
+	return [];
+}
+
+// ---- the words
+export function say(gate: Gate, inApp: boolean): Words {
+	switch (gate.kind) {
 		case 'loading':
-			return g.slow
-				? { title: 'Port is slow to answer', text: ['Still trying. You can wait, or start again.'], choices: [again] }
-				: { title: 'Opening your factory', text: ['Reading your work items and lines from Port.'], choices: [] };
+			return loadingWords(gate);
 		case 'region':
 			return {
 				title: 'Which Port do you use?',
 				text: ['It is the address in your browser when you are in Port.'],
-				choices: both,
+				choices: BOTH_REGIONS,
 			};
 		case 'choose':
 			return {
 				title: 'Which Port do you want to see?',
 				text: ['You are signed in to both. You can change this later with /factory eu or /factory us.'],
-				choices: both,
+				choices: BOTH_REGIONS,
 			};
 		case 'signin':
-			return {
-				title: `Sign in to ${APP[g.region!]}`,
-				text: ['Do these three steps. This panel then opens your factory by itself.'],
-				steps: inApp
-					? [
-							'In the sidebar, click Customize (or Plugins), then Connectors',
-							`Select ${entry}`,
-							'Sign in to Port in your browser',
-						]
-					: [
-							'Type /mcp in the prompt and press enter',
-							`Choose ${entry}, then Authenticate`,
-							'Sign in to Port in your browser',
-						],
-				detail: 'If you reach Port through a company proxy, sign in here too: only Port’s own addresses are supported.',
-				choices: [{ ...again, label: 'I have signed in' }, ...other(g)],
-			};
+			return signInWords(gate, inApp);
 		case 'off':
-			return {
-				title: `You can’t see factory lines in ${org}`,
-				text: [
-					'There are two possible reasons:',
-					'• They are not turned on yet. They are in closed beta, and Port turns them on when you ask.',
-					'• Your Port role can’t see them. A Port admin can change that.',
-					...(g.me ? [`You are signed in as ${g.me}.`] : []),
-				],
-				choices: [
-					{ key: 'support', label: 'Ask Port for access', hot: 'a', url: SUPPORT },
-					{ key: 'docs', label: 'What are factory lines?', hot: 'd', url: DOCS },
-					again,
-					...other(g),
-				],
-			};
+			return noFactoryLinesWords(gate);
 		case 'none':
 			return {
-				title: `No factory lines in ${org} yet`,
+				title: `No factory lines in ${orgName(gate)} yet`,
 				text: [
 					'A line is the path work follows, stage by stage, with agents and people. Create one in Port and it shows up here.',
 				],
-				choices: [{ key: 'guide', label: 'How to create a line', hot: 'd', url: GUIDE }, again, ...other(g)],
+				choices: [
+					{ key: 'guide', label: 'How to create a line', hot: 'd', url: GUIDE },
+					TRY_AGAIN,
+					...otherPortChoices(gate),
+				],
 			};
 		case 'denied':
 			return {
 				title: 'Your Port role can’t read factory data',
-				text: [`You are signed in to ${org}${g.me ? ` as ${g.me}` : ''}. A Port admin can allow it.`],
-				choices: [{ key: 'admin', label: 'Copy a message for your admin', hot: 'm' }, again, ...other(g)],
-				detail: forAdmin(g.org ?? ''),
+				text: [`You are signed in to ${orgName(gate)}${gate.me ? ` as ${gate.me}` : ''}. A Port admin can allow it.`],
+				choices: [{ key: 'admin', label: 'Copy a message for your admin', hot: 'm' }, TRY_AGAIN, ...otherPortChoices(gate)],
+				detail: forAdmin(gate.org ?? ''),
 			};
 		case 'blocked':
-			return {
-				title: 'The Port connection is off',
-				text: [
-					'It is turned off in Claude Code, or your company does not allow it.',
-					inApp
-						? `Look for ${entry} in the sidebar, under Customize (or Plugins), Connectors. If you can’t turn it on, ask the person who manages Claude at your company.`
-						: `Type /mcp and look for ${entry}. If you can’t turn it on, ask the person who manages Claude Code at your company.`,
-				],
-				choices: [again, ...other(g)],
-			};
+			return blockedWords(gate, inApp);
 		default:
 			return {
 				title: 'Port is not answering',
 				text: ['The problem may be Port or your internet connection. This panel tries again every minute.'],
-				choices: [again, ...other(g)],
-				detail: g.message && `Details: ${g.message}`,
+				choices: [TRY_AGAIN, ...otherPortChoices(gate)],
+				detail: gate.message && `Details: ${gate.message}`,
 			};
 	}
 }
 
+const orgName = (gate: Gate) => gate.org || 'this organization';
+
+// What to look for in the list of connections.
+function connectionName(gate: Gate): string {
+	if (gate.server) return gate.server;
+	const address = gate.region === 'us' ? 'mcp.us.port.io' : 'mcp.port.io';
+	return `port-${gate.region ?? 'eu'} (or your own entry for ${address})`;
+}
+
+function loadingWords(gate: Gate): Words {
+	if (gate.slow) {
+		return {
+			title: 'Port is slow to answer',
+			text: ['Still trying. You can wait, or start again.'],
+			choices: [TRY_AGAIN],
+		};
+	}
+	return { title: 'Opening your factory', text: ['Reading your work items and lines from Port.'], choices: [] };
+}
+
+function signInWords(gate: Gate, inApp: boolean): Words {
+	const connection = connectionName(gate);
+	const stepsInApp = [
+		'In the sidebar, click Customize (or Plugins), then Connectors',
+		`Select ${connection}`,
+		'Sign in to Port in your browser',
+	];
+	const stepsInTerminal = [
+		'Type /mcp in the prompt and press enter',
+		`Choose ${connection}, then Authenticate`,
+		'Sign in to Port in your browser',
+	];
+	return {
+		title: `Sign in to ${APP[gate.region!]}`,
+		text: ['Do these three steps. This panel then opens your factory by itself.'],
+		steps: inApp ? stepsInApp : stepsInTerminal,
+		detail: 'If you reach Port through a company proxy, sign in here too: only Port’s own addresses are supported.',
+		choices: [{ ...TRY_AGAIN, label: 'I have signed in' }, ...otherPortChoices(gate)],
+	};
+}
+
+function noFactoryLinesWords(gate: Gate): Words {
+	return {
+		title: `You can’t see factory lines in ${orgName(gate)}`,
+		text: [
+			'There are two possible reasons:',
+			'• They are not turned on yet. They are in closed beta, and Port turns them on when you ask.',
+			'• Your Port role can’t see them. A Port admin can change that.',
+			...(gate.me ? [`You are signed in as ${gate.me}.`] : []),
+		],
+		choices: [
+			{ key: 'support', label: 'Ask Port for access', hot: 'a', url: SUPPORT },
+			{ key: 'docs', label: 'What are factory lines?', hot: 'd', url: DOCS },
+			TRY_AGAIN,
+			...otherPortChoices(gate),
+		],
+	};
+}
+
+function blockedWords(gate: Gate, inApp: boolean): Words {
+	const connection = connectionName(gate);
+	return {
+		title: 'The Port connection is off',
+		text: [
+			'It is turned off in Claude Code, or your company does not allow it.',
+			inApp
+				? `Look for ${connection} in the sidebar, under Customize (or Plugins), Connectors. If you can’t turn it on, ask the person who manages Claude at your company.`
+				: `Type /mcp and look for ${connection}. If you can’t turn it on, ask the person who manages Claude Code at your company.`,
+		],
+		choices: [TRY_AGAIN, ...otherPortChoices(gate)],
+	};
+}
+
+// ---- the drawing
+type Press = (key: string, url?: string) => unknown;
+
 export function Setup(
+	// The elements of the surface that is drawn. any: each surface has its own.
 	El: any,
-	g: Gate,
-	o: { inApp: boolean; light: boolean; note: string; press: (key: string, url?: string) => unknown },
+	gate: Gate,
+	{ inApp, light, note, press }: { inApp: boolean; light: boolean; note: string; press: Press },
+	// any: what a drawing returns has no type of its own here.
 ): any {
-	const { Box, Text, Button, Link } = El,
-		w = say(g, o.inApp),
-		p = o.light ? LIGHT : DARK;
-	if (o.inApp)
-		return (
-			<Box flexDirection="column" gap="lg" paddingX="xl" paddingY="lg">
-				<Box flexDirection="column" gap="sm">
-					<Text size="title" weight="semibold" color="text">
-						{w.title}
-					</Text>
-					{w.text.map((t) => (
-						<Text color="inactive">{t}</Text>
-					))}
-				</Box>
-				{w.steps ? (
-					<Box flexDirection="column" gap="sm">
-						{w.steps.map((t, n) => (
-							<Box flexDirection="row" gap="sm">
-								<Box width={3} flexShrink={0}>
-									<Text color="inactive" tabular>{`${n + 1}.`}</Text>
-								</Box>
-								<Box flexShrink={1}>
-									<Text color="text">{t}</Text>
-								</Box>
-							</Box>
-						))}
-					</Box>
-				) : null}
-				{w.choices.length ? (
-					<Box flexDirection="row" flexWrap="wrap" gap="sm">
-						{w.choices.map((c, n) => {
-							const pri = n === 0 && g.kind !== 'region' && g.kind !== 'choose',
-								face = (
-									<Text color={pri ? 'inverseText' : 'text'} weight="medium">
-										{c.label}
-									</Text>
-								),
-								box = {
-									paddingX: 'md',
-									paddingY: 'xs',
-									borderStyle: 'round',
-									borderColor: pri ? 'text' : 'promptBorder',
-									...(pri ? { backgroundColor: 'text' } : {}),
-								};
-							return c.url ? (
-								<Box {...box}>
-									<Link href={c.url}>{face}</Link>
-								</Box>
-							) : (
-								<Button key={`go-${c.key}`} plain label={c.label} onPress={() => o.press(c.key)}>
-									<Box key={`go-${c.key}-box`} {...box} hover={{ borderColor: 'text' }}>
-										{face}
-									</Box>
-								</Button>
-							);
-						})}
-					</Box>
-				) : null}
-				{o.note ? <Text color="text">{o.note}</Text> : null}
-				{w.detail ? (
-					<Text color="inactive" size="footnote">
-						{w.detail}
-					</Text>
-				) : null}
-			</Box>
-		);
+	const words = say(gate, inApp);
+	// The first choice stands out, unless the two are equal.
+	const hasMainChoice = gate.kind !== 'region' && gate.kind !== 'choose';
+	if (inApp) return appScreen(El, words, hasMainChoice, note, press);
+	return terminalScreen(El, words, hasMainChoice, note, press, light ? LIGHT : DARK);
+}
+
+// any: the app's elements, see Setup().
+function appScreen(El: any, words: Words, hasMainChoice: boolean, note: string, press: Press) {
+	const { Box, Text } = El;
 	return (
-		<Box flexDirection="column" paddingX={2} paddingY={1} gap={1} backgroundColor={p.background}>
-			<Text color={p.text} weight="bold">
-				{w.title}
-			</Text>
-			<Box flexDirection="column">
-				{w.text.map((t) => (
-					<Text color={p.softText}>{t}</Text>
+		<Box flexDirection="column" gap="lg" paddingX="xl" paddingY="lg">
+			<Box flexDirection="column" gap="sm">
+				<Text size="title" weight="semibold" color="text">
+					{words.title}
+				</Text>
+				{words.text.map((line) => (
+					<Text color="inactive">{line}</Text>
 				))}
 			</Box>
-			{w.steps ? (
-				<Box flexDirection="column">
-					{w.steps.map((t, n) => (
-						<Text color={p.text}>{`${n + 1}. ${t}`}</Text>
+			{words.steps ? (
+				<Box flexDirection="column" gap="sm">
+					{words.steps.map((step, index) => (
+						<Box flexDirection="row" gap="sm">
+							<Box width={3} flexShrink={0}>
+								<Text color="inactive" tabular>{`${index + 1}.`}</Text>
+							</Box>
+							<Box flexShrink={1}>
+								<Text color="text">{step}</Text>
+							</Box>
+						</Box>
 					))}
 				</Box>
 			) : null}
-			{w.choices.length ? (
-				<Box flexDirection="column">
-					{w.choices.map((c, n) => {
-						const pri = n === 0 && g.kind !== 'region' && g.kind !== 'choose';
-						return (
-							<Button key={`go-${c.key}`} plain hotkey={c.hot} label={c.label} onPress={() => o.press(c.key, c.url)}>
-								{/* the terminal writes the key in front by itself */}
-								<Text
-									color={pri ? p.onPrimary : p.text}
-									backgroundColor={pri ? p.primary : p.hover}
-									weight={pri ? 'bold' : 'regular'}
-								>{` ${c.label} `}</Text>
-							</Button>
-						);
-					})}
+			{words.choices.length ? (
+				<Box flexDirection="row" flexWrap="wrap" gap="sm">
+					{words.choices.map((choice, index) => appChoice(El, choice, hasMainChoice && index === 0, press))}
 				</Box>
 			) : null}
-			{o.note ? <Text color={p.success}>{o.note}</Text> : null}
-			{w.detail ? <Text color={p.muted}>{w.detail}</Text> : null}
+			{note ? <Text color="text">{note}</Text> : null}
+			{words.detail ? (
+				<Text color="inactive" size="footnote">
+					{words.detail}
+				</Text>
+			) : null}
 		</Box>
+	);
+}
+
+// any: the app's elements, see Setup().
+function appChoice(El: any, choice: Choice, isMain: boolean, press: Press) {
+	const { Box, Text, Button, Link } = El;
+	const label = (
+		<Text color={isMain ? 'inverseText' : 'text'} weight="medium">
+			{choice.label}
+		</Text>
+	);
+	const frame = {
+		paddingX: 'md',
+		paddingY: 'xs',
+		borderStyle: 'round',
+		borderColor: isMain ? 'text' : 'promptBorder',
+		...(isMain ? { backgroundColor: 'text' } : {}),
+	};
+	if (choice.url) {
+		return (
+			<Box {...frame}>
+				<Link href={choice.url}>{label}</Link>
+			</Box>
+		);
+	}
+	return (
+		<Button key={`go-${choice.key}`} plain label={choice.label} onPress={() => press(choice.key)}>
+			<Box key={`go-${choice.key}-box`} {...frame} hover={{ borderColor: 'text' }}>
+				{label}
+			</Box>
+		</Button>
+	);
+}
+
+// any: the terminal's elements, see Setup().
+function terminalScreen(El: any, words: Words, hasMainChoice: boolean, note: string, press: Press, palette: Palette) {
+	const { Box, Text } = El;
+	return (
+		<Box flexDirection="column" paddingX={2} paddingY={1} gap={1} backgroundColor={palette.background}>
+			<Text color={palette.text} weight="bold">
+				{words.title}
+			</Text>
+			<Box flexDirection="column">
+				{words.text.map((line) => (
+					<Text color={palette.softText}>{line}</Text>
+				))}
+			</Box>
+			{words.steps ? (
+				<Box flexDirection="column">
+					{words.steps.map((step, index) => (
+						<Text color={palette.text}>{`${index + 1}. ${step}`}</Text>
+					))}
+				</Box>
+			) : null}
+			{words.choices.length ? (
+				<Box flexDirection="column">
+					{words.choices.map((choice, index) => terminalChoice(El, choice, hasMainChoice && index === 0, press, palette))}
+				</Box>
+			) : null}
+			{note ? <Text color={palette.success}>{note}</Text> : null}
+			{words.detail ? <Text color={palette.muted}>{words.detail}</Text> : null}
+		</Box>
+	);
+}
+
+// any: the terminal's elements, see Setup().
+function terminalChoice(El: any, choice: Choice, isMain: boolean, press: Press, palette: Palette) {
+	const { Text, Button } = El;
+	return (
+		<Button
+			key={`go-${choice.key}`}
+			plain
+			hotkey={choice.hot}
+			label={choice.label}
+			onPress={() => press(choice.key, choice.url)}
+		>
+			{/* the terminal writes the key in front by itself */}
+			<Text
+				color={isMain ? palette.onPrimary : palette.text}
+				backgroundColor={isMain ? palette.primary : palette.hover}
+				weight={isMain ? 'bold' : 'regular'}
+			>{` ${choice.label} `}</Text>
+		</Button>
 	);
 }

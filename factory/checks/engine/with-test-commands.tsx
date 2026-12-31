@@ -1,8 +1,10 @@
 // The panel, plus four commands for what the test kit cannot raise by itself: a change of sign-in, /clear, a reload, and
 // the person closing the panel. run.sh puts this file in hooks/ of a copy of the plugin, so its imports are relative to hooks/.
 import type { Register } from 'claude-code';
-import { forgetSentActions } from './memory';
-import { changed, closed, register as registerPanel } from './register';
+import { forgetActions } from './memory';
+import { paneClosed } from './pane';
+import { serversChanged } from './refresh';
+import { register as registerPanel } from './register';
 import { EMPTY_VIEW, LOADING, updateData, updateDetails, updateGate, updateNav, updateView } from './state';
 import { START } from './step';
 
@@ -11,7 +13,7 @@ export const register: Register = (on, options) => {
 
 	// What /mcp does when a connection changes. The arguments are the list of servers, as JSON.
 	on('command.run', { command: 'test-servers' }, async ($, event) => {
-		await changed($, JSON.parse(event.args));
+		await serversChanged($, JSON.parse(event.args));
 		return {};
 	});
 
@@ -27,12 +29,12 @@ export const register: Register = (on, options) => {
 
 	// What a reload does to the actions: the code starts again, while Claude Code keeps the panel's state.
 	on('command.run', { command: 'test-reload' }, async () => {
-		forgetSentActions();
+		forgetActions();
 		return {};
 	});
 
 	on('command.run', { command: 'test-close' }, async ($) => {
-		await closed($);
+		await paneClosed($);
 		return {};
 	});
 };
