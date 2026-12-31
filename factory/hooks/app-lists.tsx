@@ -176,10 +176,10 @@ function nothingFound(parts: Parts, context: AppContext, isOneStage: boolean): D
 
 function whyNothingFound({ data, nav }: AppContext, isOneStage: boolean): { headline: string; explanation: string } {
 	if (nav.q) {
-		const isPartlyLoaded = data.hidden || data.more.items;
+		const isPartlyRead = data.hidden || data.more.items;
 		return {
 			headline: `Nothing matches “${nav.q}”`,
-			explanation: isPartlyLoaded
+			explanation: isPartlyRead
 				? `Only the ${data.items.length} items loaded here were searched. Port may have more.`
 				: 'Try a title, a person, a line or a stage.',
 		};

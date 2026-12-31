@@ -45,7 +45,7 @@ function noteStep(context: DrawContext, hold: Hold, width: number, height: numbe
 	const isMissing = isRequired && !nav.note.trim();
 	return {
 		body: [
-			...plainRows(`${ACTION_LABEL[hold.verb]}: ${confirmation(context, hold).name}`, width, palette.text),
+			...plainRows(`${ACTION_LABEL[hold.verb]}: ${confirmationFor(context, hold).name}`, width, palette.text),
 			...plainRows(question, width, palette.muted),
 			...plainRows('Type it here: a paste goes to the chat.', width, palette.muted),
 			[],
@@ -63,7 +63,7 @@ function questionStep(context: DrawContext, hold: Hold, question: Question, widt
 	const answerFirst = nav.note.trim() ? 'Next' : 'Write an answer first';
 	return {
 		body: [
-			...plainRows(confirmation(context, hold).name, width, palette.text),
+			...plainRows(confirmationFor(context, hold).name, width, palette.text),
 			[{ text: `Question ${nav.picks.length + 1} of ${questionCount}`, colour: palette.muted }],
 			[],
 			...plainRows(question.ask, width, palette.text),
@@ -78,7 +78,7 @@ function questionStep(context: DrawContext, hold: Hold, question: Question, widt
 // fallback for a note or a form without a question.
 function lastStep(context: DrawContext, hold: Hold, width: number): Step {
 	const { palette, nav, data } = context;
-	const { title, name, paragraphs, yesLabel } = confirmation(context, hold);
+	const { title, name, paragraphs, yesLabel } = confirmationFor(context, hold);
 	const body = [
 		titleRow(title, palette),
 		...plainRows(name, width, palette.text),
@@ -93,7 +93,7 @@ function lastStep(context: DrawContext, hold: Hold, width: number): Step {
 	return { body, buttons: wrapButtons([buttonRow(palette, 'y', yesLabel, 'primary', 'yes'), no], width) };
 }
 
-const confirmation = ({ nav, data, details }: DrawContext, hold: Hold) =>
+const confirmationFor = ({ nav, data, details }: DrawContext, hold: Hold) =>
 	confirmationText(hold, nav, data, details[hold.id]);
 
 const noButton = ({ palette }: DrawContext) => buttonRow(palette, 'n', 'No, go back', 'secondary', 'no');
@@ -160,7 +160,8 @@ function fitStep(context: DrawContext, { body, buttons }: Step, width: number, h
 	];
 }
 
-// mostRows: how far the body can scroll. The last yes scrolls. While choosing, the current option stays in the middle, and while writing, the end stays in view.
+// mostRows: how far the body can scroll. The last yes scrolls. While choosing, the current option stays in the middle, and
+// while writing, the end stays in view.
 function firstRowShown(nav: Nav, body: Row[], shownCount: number, mostRows: number): number {
 	if (nav.mode === 'sure') return Math.min(nav.scroll, mostRows);
 	const chosenRow = body.findIndex((row) => row[0]?.text === CHOSEN_MARK);

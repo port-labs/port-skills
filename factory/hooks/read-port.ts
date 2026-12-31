@@ -141,7 +141,8 @@ const isMineRule = (me: Person) => ({
 	],
 });
 
-// Port returns at most 1,000 items. When there are more, the person's own are asked for by name, so they are never among the missing ones.
+// Port returns at most 1,000 items. When there are more, the person's own are asked for by name, so they are never among the
+// missing ones.
 async function listOpenItems(call: Call, me: Person, states: string[]): Promise<OpenItems> {
 	const first = await list(call, 'work_item', 1000, ITEM_FIELDS, inStates(states));
 	if (!first.hasMoreEntities) return first;

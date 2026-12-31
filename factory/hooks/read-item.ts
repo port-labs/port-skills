@@ -265,7 +265,8 @@ const KNOWN_FIELD = /^(notes|(Question|Choice|Other) [1-6])$/;
 const asksForMore = (pending: PendingInput | undefined) =>
 	Object.entries(pending?.schema?.properties ?? {}).some(([name, field]) => !field?.readOnly && !KNOWN_FIELD.test(name));
 
-// The questions as Port's own form has them. null when one of them can't be answered here: then the person answers all of them in Port.
+// The questions as Port's own form has them. null when one of them can't be answered here: then the person answers all of
+// them in Port.
 export function form(pending: any): Question[] | null {
 	const rawQuestions: any[] = Array.isArray(pending?.questions) ? pending.questions : [];
 	if (pending?.kind !== 'question' || !rawQuestions.length || rawQuestions.length > 6 || asksForMore(pending)) return null;
@@ -279,7 +280,8 @@ export function form(pending: any): Question[] | null {
 	return questions;
 }
 
-// fields: those of Port's form. "Question 1" is for free text, "Choice 1" for one of the options, "Other 1" for own words instead.
+// fields: those of Port's form. "Question 1" is for free text, "Choice 1" for one of the options, "Other 1" for own words
+// instead.
 function toQuestion(rawQuestion: any, number: number, fields: Record<string, any>): Question | null {
 	const ask = plainText(rawQuestion?.question).trim();
 	if (!ask || ask.length > 4000) return null;

@@ -1,4 +1,5 @@
-// The panel's state. Claude Code keeps it, and draws again when it changes. It outlives a reload of this code, and /clear empties it.
+// The panel's state. Claude Code keeps it, and draws again when it changes. It outlives a reload of this code, and /clear
+// empties it.
 // Claude Code accepts read() and update() only in the file that calls atom(), so other files use the functions below.
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface } from 'claude-code';

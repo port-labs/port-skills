@@ -217,7 +217,8 @@ export async function serversChanged($: EngineInterface, servers: readonly { nam
 	if (!(await readData($)) && hasPort) $.clock.after(200, () => refresh($));
 }
 
-// Tells the drawing whether actions are on, and which ones the person on screen sent last. memory has both, but a drawing only gets the view.
+// Tells the drawing whether actions are on, and which ones the person on screen sent last. memory has both, but a drawing
+// only gets the view.
 export async function copyActionsToView($: EngineInterface) {
 	const key = (await readData($))?.key;
 	await updateView($, (view) => ({

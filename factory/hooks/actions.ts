@@ -6,12 +6,15 @@ import { isAgentRun } from './work';
 // Approve, reject, answer and continue stay in Port until its tool can tie a decision to one stage run. This is the only switch.
 export const DECIDES: boolean = false;
 
-// acts: the person turned actions on. jobs: what they sent this session. decides: only for tests, instead of DECIDES.
+// acts: the person turned actions on. jobs: what this person sent, on this server and in this organization, the newest last.
+// A drawing gets the last 30 of them. decides: only for tests, instead of DECIDES.
 export type ActionSettings = { acts: boolean; jobs: Job[]; decides?: boolean };
 export const ACTIONS_OFF: ActionSettings = { acts: false, jobs: [] };
 
 // ---- what is offered
 // What this person can do here with an item. Port has the last word; what is known to be refused is not offered.
+// ver: a version of the item. cp: the checkpoint that waits. spent: the spend limit is reached. whole: the text to decide on
+// arrived complete and is not empty.
 export function offers(data: Data, item: Item | undefined, detail: Detail | undefined, settings: ActionSettings): Verb[] {
 	if (!settings.acts || data.error || !item) return [];
 	// Only with details that are here, and as new as the list.

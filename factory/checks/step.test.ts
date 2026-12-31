@@ -3,9 +3,9 @@ import { expect, test } from 'bun:test';
 import { NOW, org } from './port';
 import type { Scenario } from './port';
 import { portButtonLabel } from '../hooks/actions';
+import { styledParts } from '../hooks/prose';
 import { readItem } from '../hooks/read-item';
 import { loadAll } from '../hooks/read-port';
-import { bits } from '../hooks/screen';
 import { START, askFor, place, step } from '../hooks/step';
 import type { Act } from '../hooks/step';
 import { safeMarkdown } from '../hooks/text';
@@ -164,9 +164,9 @@ test('long text without a break is quick to make safe', () => {
 	for (const part of ['a', '`', '<', '[', '![', 'a:/', '```\n'])
 		expect(timeOf(() => safeMarkdown(part.repeat(60000)))).toBeLessThan(300);
 	for (const part of ['[](a', '[', '`', '`a', '**a', '|', '| ', '<b>', '*a', 'a '])
-		expect(timeOf(() => bits(part.repeat(20000 / part.length) + 'x'))).toBeLessThan(400);
+		expect(timeOf(() => styledParts(part.repeat(20000 / part.length) + 'x'))).toBeLessThan(400);
 });
 test('icon-font characters in a text do not mix with its code', () => {
-	const shown = bits('a \ue000 \uf8f0 `x`').map((bit) => bit.t);
+	const shown = styledParts('a \ue000 \uf8f0 `x`').map(({ text }) => text);
 	expect(shown.join('')).toBe('a □ □ x');
 });

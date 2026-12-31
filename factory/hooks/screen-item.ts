@@ -1,7 +1,7 @@
 // The terminal: one item. A summary beside or under the list, and the whole text on a screen of its own.
 import type { Detail, Item, Line } from '../types';
 import { ACTION_KEY, ACTION_LABEL, ACTIONS_OFF, offers, portButtonLabel } from './actions';
-import { itemCost, itemFacts, itemSituation } from './item-summary';
+import { CHOICE_LABEL_WIDTH, itemCost, itemFacts, itemSituation } from './item-summary';
 import type { DrawContext, Situation } from './item-summary';
 import { prose, titleRow } from './prose';
 import { buttonRow, fitRow, fitRows, rowWidth, spreadRow, wrapButtons } from './rows';
@@ -190,10 +190,6 @@ function positionRow({ palette, data }: DrawContext, view: ItemView, line: Line 
 	if (cost && !hasSideColumn) progress += `, ${formatDollars(cost)} so far`;
 	return [...row, { text: progress, colour: palette.muted }];
 }
-
-// The width of the label in "Approve    Opens the next approval". It has to be the width that choiceRow() of
-// item-summary.ts gives that label: only by it can a choice be told from another line.
-const CHOICE_LABEL_WIDTH = 11;
 
 // The lines about the situation, each one on maxRows rows at most.
 function situationLines({ palette }: DrawContext, { lines }: Situation, width: number, maxRows: number): Row[] {

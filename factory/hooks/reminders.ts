@@ -1,4 +1,5 @@
-// The line above the prompt: how many things in Port wait for this person. It is checked every 5 minutes while the panel is closed.
+// The line above the prompt: how many things in Port wait for this person. It is checked every 5 minutes while the panel is
+// closed.
 import type { EngineInterface } from 'claude-code';
 import type { Data } from '../types';
 import { findPort } from './connection';
@@ -72,7 +73,8 @@ async function pauseChecks($: EngineInterface) {
 	await clearReminder($);
 }
 
-// Where the session draws, such as the terminal or the app. Nowhere in a run without a screen; an app attaches a moment after the start.
+// Where the session draws, such as the terminal or the app. Nowhere in a run without a screen; an app attaches a moment
+// after the start.
 export async function sessionSurfaces($: EngineInterface): Promise<readonly string[]> {
 	try {
 		return await $.session.surfaces();

@@ -6,7 +6,8 @@ import { mark } from './read-item';
 import type { Call } from './read-port';
 
 // ---- what may be sent
-// Every tool that may change Port, with the only inputs it may get. A line is only ever paused or resumed: this tool can also create one.
+// Every tool that may change Port, with the only inputs it may get. A line is only ever paused or resumed: this tool can
+// also create one.
 export const WRITES: Record<string, readonly string[]> = {
 	decide_work_item: ['work_item', 'checkpoint', 'stage_run', 'decision', 'notes', 'fields'],
 	retry_work_item: ['work_item', 'guidance'],
@@ -162,11 +163,11 @@ type Now = { ver: string; run: string; cp: string; seen: string; result: string;
 const isWhatWasSeen = (order: Order, now: Now) =>
 	now.ver === order.ver && now.run === order.run && now.cp === order.cp && now.seen === order.seen;
 
-const isLineVerb = (verb: Verb) => verb === 'pause' || verb === 'resume';
+const isLineAction = (verb: Verb) => verb === 'pause' || verb === 'resume';
 
 // null: Port does not show it.
 const readNow = (read: Call, order: Order): Promise<Now | null> =>
-	isLineVerb(order.verb) ? readLineNow(read, order) : readItemNow(read, order);
+	isLineAction(order.verb) ? readLineNow(read, order) : readItemNow(read, order);
 
 async function readLineNow(read: Call, order: Order): Promise<Now | null> {
 	const answer = await read('list_entities', {

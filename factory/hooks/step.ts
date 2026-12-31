@@ -1,6 +1,6 @@
 // Every key and click goes through step(): where the person is and what they pressed -> where they are now, and what to do.
 // Both layouts share it, so a key means the same thing everywhere. Nothing here changes anything in Port: send is a request,
-// which register.tsx checks again.
+// which dispatch() in dispatch.ts checks again.
 // step-question.ts has the keys while a question is open, step-base.ts what the keys of every screen share.
 import type { Data, Detail, Item, Nav } from '../types';
 import { ACTION_KEY, ACTIONS_OFF, lineOffers, offers } from './actions';

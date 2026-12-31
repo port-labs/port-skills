@@ -4,7 +4,7 @@
 import type { Data, Detail, Nav, Press, View } from '../types';
 import { betaBadge, firstTimeTips } from './actions';
 import type { DrawContext } from './item-summary';
-import { prose, styledParts, titleRow } from './prose';
+import { prose, titleRow } from './prose';
 import { buttonRow, fitRow, fitRows, makeClickable, mergeSpans, spreadRow } from './rows';
 import type { Row } from './rows';
 import { decisionRows } from './screen-decision';
@@ -18,10 +18,6 @@ import { countLabel, formatAge, nameFromEmail, shorten, startThatFits } from './
 import { DARK, LIGHT } from './theme';
 import type { Palette } from './theme';
 import { leftOutNotice, missingPartNames, needsMeCount, openItemCount } from './work';
-
-export { START };
-// Only for step.test.ts: the parts of a line, under the names it reads.
-export const bits = (line: string) => styledParts(line).map(({ text }) => ({ t: text }));
 
 type Props = { data: Data; details: Record<string, Detail>; view: View; nav: Nav; press: Press };
 

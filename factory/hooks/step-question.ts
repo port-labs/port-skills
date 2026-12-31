@@ -1,4 +1,5 @@
-// The keys while a question is open: write or choose, and then one last yes. An action opens it, and only that yes makes an order.
+// The keys while a question is open: write or choose, and then one last yes. An action opens it, and only that yes makes an
+// order.
 import type { Data, Detail, Hold, Nav, Order, Question, Verb } from '../types';
 import { ACTION_NOTE, lineOffers, offers } from './actions';
 import type { ActionSettings } from './actions';
@@ -169,7 +170,7 @@ function keyOnLastScreen(nav: Nav, hold: Hold, key: string, detail: Detail | und
 		// Yes waits until everything was on screen.
 		if (nav.scroll < maxScroll) return stay(nav);
 		// Not null: an action opens its question in note, form or sure, and the first two were handled before. If it ever were,
-		// register.tsx sends nothing for it.
+		// doAct() in presses.ts sends nothing for it.
 		return goTo(nav, { ...CLOSED, read: false, scroll: 0 }, { send: orderOf(nav, detail)! });
 	}
 	if (key !== 'n' && key !== 'backspace' && !isPrevious(key)) return stay(nav);
@@ -178,8 +179,8 @@ function keyOnLastScreen(nav: Nav, hold: Hold, key: string, detail: Detail | und
 	return goTo(nav, CLOSED);
 }
 
-// What a yes would send now. arm() in register.tsx works it out too, for the question that is on screen, and dispatch() there
-// sends an order only when it is the same.
+// What a yes would send now. noteConfirmation() in dispatch.ts works it out too, for the question that is on screen, and
+// dispatch() there sends an order only when it is the same.
 export function orderOf(nav: Nav, detail: Detail | undefined): Order | null {
 	if (!nav.hold || nav.mode !== 'sure') return null;
 	const { verb } = nav.hold;
@@ -190,7 +191,8 @@ export function orderOf(nav: Nav, detail: Detail | undefined): Order | null {
 	};
 }
 
-// The answers under the names of Port's own form. Every question gets one: Port fills in its recommendation for one that is left out.
+// The answers under the names of Port's own form. Every question gets one: Port fills in its recommendation for one that is
+// left out.
 export function fieldsOf(form: Question[], picks: Nav['picks']): Record<string, string> {
 	const fields: Record<string, string> = {};
 	for (const [index, { n: number, options }] of form.entries()) {

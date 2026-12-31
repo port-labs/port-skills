@@ -3,7 +3,7 @@ import type { Detail, Item, Line, Run, Stage } from '../types';
 import { ACTION_KEY, ACTION_LABEL, offers, portButtonLabel } from './actions';
 import { stateColour, withoutZeroWidth } from './app-parts';
 import type { AppContext, Drawing, Parts } from './app-parts';
-import { itemCost, itemFacts, itemSituation } from './item-summary';
+import { CHOICE_LABEL_WIDTH, itemCost, itemFacts, itemSituation } from './item-summary';
 import type { DrawContext, Situation } from './item-summary';
 import { webLink } from './port-text';
 import type { Row } from './rows';
@@ -87,7 +87,8 @@ const requesterName = (email: string, me: string) =>
 	email.toLowerCase() === me.toLowerCase() ? 'you' : nameFromEmail(email);
 
 // A bar for each stage of the line, with its name when there is room.
-function stageTrack({ Box, Text }: Parts, { isWide }: AppContext, open: OpenItem): Drawing {
+function stageTrack(parts: Parts, { isWide }: AppContext, open: OpenItem): Drawing {
+	const { Box } = parts;
 	const { line, stageIndex } = open;
 	if (!line?.stages.length) return null;
 	const hasNames = isWide && line.stages.length <= 7;
@@ -98,22 +99,19 @@ function stageTrack({ Box, Text }: Parts, { isWide }: AppContext, open: OpenItem
 				return (
 					<Box flexGrow={1} flexShrink={1} minWidth={0} width="1%" flexDirection="column" gap="xs">
 						<Box height={0.25} width="100%" backgroundColor={trackColour(open, stage, isCurrent)} />
-						{hasNames ? (
-							<Text
-								size="caption"
-								wrap="end"
-								color={isCurrent ? 'text' : 'inactive'}
-								weight={isCurrent ? 'semibold' : 'regular'}
-							>
-								{withoutZeroWidth(stage.title)}
-							</Text>
-						) : null}
+						{hasNames ? trackName(parts, stage, isCurrent) : null}
 					</Box>
 				);
 			})}
 		</Box>
 	);
 }
+
+const trackName = ({ Text }: Parts, stage: Stage, isCurrent: boolean): Drawing => (
+	<Text size="caption" wrap="end" color={isCurrent ? 'text' : 'inactive'} weight={isCurrent ? 'semibold' : 'regular'}>
+		{withoutZeroWidth(stage.title)}
+	</Text>
+);
 
 function trackColour({ item, detail }: OpenItem, stage: Stage, isCurrent: boolean): string {
 	if (isCurrent) return stateColour(item.state);
@@ -159,16 +157,13 @@ function itemButtons(parts: Parts, context: AppContext, { item, detail }: OpenIt
 	];
 }
 
-// As wide as choiceRow() in item-summary.ts makes the name of a choice, so what follows starts at the same place.
-const CHOICE_WIDTH = 11;
-
 // A choice with what follows from it ("Approve", "“Build” starts."), or a sentence.
 function situationLine({ Box, mutedText, plainText, styledText }: Parts, row: Row): Drawing {
 	const [first, ...rest] = row;
 	if (!rest.length) return first!.colour === DARK.text ? plainText(first!.text) : mutedText(first!.text);
 	return (
 		<Box flexDirection="row" gap="sm">
-			<Box width={CHOICE_WIDTH}>{styledText(first!.text.trim(), { weight: 'medium', color: 'text' })}</Box>
+			<Box width={CHOICE_LABEL_WIDTH}>{styledText(first!.text.trim(), { weight: 'medium', color: 'text' })}</Box>
 			<Box flexShrink={1}>{plainText(wordsOf(rest))}</Box>
 		</Box>
 	);
@@ -363,16 +358,15 @@ function factsCard(parts: Parts, context: AppContext, { item, detail }: OpenItem
 		smallHeading('Details'),
 		...itemFacts(summaryContext(context), item, detail, 400).map(([label, ...rest]) => {
 			const value = wordsOf(rest);
-			// Only a fact with a page behind it has a key: v for the pull request, u for where the item came from.
-			const key = rest[0]?.key;
+			const page = pageOfFact(rest[0]?.key, detail);
 			return (
 				<Box flexDirection="row" gap="sm">
 					<Box width={15} flexShrink={0}>
 						{mutedText(label!.text.trim())}
 					</Box>
 					<Box flexShrink={1}>
-						{key && detail ? (
-							<Link href={key === 'v' ? detail.pr : detail.source}>
+						{page ? (
+							<Link href={page}>
 								<Text color="text" underline>
 									{withoutZeroWidth(value)}
 								</Text>
@@ -385,4 +379,10 @@ function factsCard(parts: Parts, context: AppContext, { item, detail }: OpenItem
 			);
 		}),
 	]);
+}
+
+// Only a fact with a page behind it has a key: v for the pull request, u for where the item came from.
+function pageOfFact(key: string | undefined, detail: Detail | undefined): string {
+	if (!key || !detail) return '';
+	return key === 'v' ? detail.pr : detail.source;
 }

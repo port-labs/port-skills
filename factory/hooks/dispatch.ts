@@ -19,7 +19,8 @@ import { orderOf } from './step';
 export type Confirmation = typeof memory.confirmation;
 
 // ---- the question
-// A yes counts only when its question has been on screen for a moment, in milliseconds: pasted text and keys typed ahead can hold a y.
+// A yes counts only when its question has been on screen for a moment, in milliseconds: pasted text and keys typed ahead can
+// hold a y.
 const MIN_QUESTION_TIME = 500;
 
 // Remembers since when the question that is on screen now has been there.

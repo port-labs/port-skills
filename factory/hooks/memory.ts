@@ -1,13 +1,16 @@
 // What this code remembers between two events. A reload empties it, and /clear does not: state.ts is the other way round.
-// Any await can let another event change it. So read memory.x at the moment you need it, and copy it before an await only to see whether it changed.
-// One exception, for safety: a press copies `confirmation` first and uses that copy after its awaits, so a yes counts only for the question it answered. A fresh read could be the next question.
+// Any await can let another event change it. So read memory.x at the moment you need it, and copy it before an await only to
+// see whether it changed.
+// One exception, for safety: a press copies `confirmation` first and uses that copy after its awaits, so a yes counts only
+// for the question it answered. A fresh read could be the next question.
 import type { Timer } from 'claude-code';
 import type { Job } from '../types';
 import type { RoleCache } from './read-port';
 
 export const memory = {
 	// ---- loading
-	// One load at a time counts: an overtaken one never writes. The number also moves on when the person signs out or picks another Port.
+	// One load at a time counts: an overtaken one never writes. The number also moves on when the person signs out or picks
+	// another Port.
 	loadNumber: 0,
 	// When the load that is on its way began. 0 when there is none.
 	loadStartedAt: 0,
@@ -35,7 +38,8 @@ export const memory = {
 	personNumber: 0,
 	// Everything sent since this code started, with whose it is, so /clear cannot lose it and another person never sees it.
 	sentActions: [] as Job[],
-	// The last question that asked for a yes, and when it was drawn. Always replaced, never changed: a press keeps the one it answers.
+	// The last question that asked for a yes, and when it was drawn. Always replaced, never changed: a press keeps the one
+	// it answers.
 	confirmation: { mark: '', at: 0 },
 	// One action at a time.
 	isSending: false,
@@ -57,7 +61,8 @@ export const memory = {
 	noticeStays: false,
 };
 
-// What a reload does to the actions: they are off, and nothing is sent, asked or on its way. Only the tests call it, because they cannot reload the code.
+// What a reload does to the actions: they are off, and nothing is sent, asked or on its way. Only the tests call it, because
+// they cannot reload the code.
 export function forgetActions(): void {
 	memory.sentActions = [];
 	memory.actionsOn = false;

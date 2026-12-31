@@ -160,13 +160,13 @@ function blockedWords(gate: Gate, inApp: boolean): Words {
 }
 
 // ---- the drawing
-type Press = (key: string, url?: string) => unknown;
+type PressHandler = (key: string, url?: string) => unknown;
 
 export function Setup(
 	// The elements of the surface that is drawn. any: each surface has its own.
 	El: any,
 	gate: Gate,
-	{ inApp, light, note, press }: { inApp: boolean; light: boolean; note: string; press: Press },
+	{ inApp, light, note, press }: { inApp: boolean; light: boolean; note: string; press: PressHandler },
 	// any: what a drawing returns has no type of its own here.
 ): any {
 	const words = say(gate, inApp);
@@ -177,7 +177,7 @@ export function Setup(
 }
 
 // any: the app's elements, see Setup().
-function appScreen(El: any, words: Words, hasMainChoice: boolean, note: string, press: Press) {
+function appScreen(El: any, words: Words, hasMainChoice: boolean, note: string, press: PressHandler) {
 	const { Box, Text } = El;
 	return (
 		<Box flexDirection="column" gap="lg" paddingX="xl" paddingY="lg">
@@ -219,7 +219,7 @@ function appScreen(El: any, words: Words, hasMainChoice: boolean, note: string, 
 }
 
 // any: the app's elements, see Setup().
-function appChoice(El: any, choice: Choice, isMain: boolean, press: Press) {
+function appChoice(El: any, choice: Choice, isMain: boolean, press: PressHandler) {
 	const { Box, Text, Button, Link } = El;
 	const label = (
 		<Text color={isMain ? 'inverseText' : 'text'} weight="medium">
@@ -250,7 +250,7 @@ function appChoice(El: any, choice: Choice, isMain: boolean, press: Press) {
 }
 
 // any: the terminal's elements, see Setup().
-function terminalScreen(El: any, words: Words, hasMainChoice: boolean, note: string, press: Press, palette: Palette) {
+function terminalScreen(El: any, words: Words, hasMainChoice: boolean, note: string, press: PressHandler, palette: Palette) {
 	const { Box, Text } = El;
 	return (
 		<Box flexDirection="column" paddingX={2} paddingY={1} gap={1} backgroundColor={palette.background}>
@@ -281,7 +281,7 @@ function terminalScreen(El: any, words: Words, hasMainChoice: boolean, note: str
 }
 
 // any: the terminal's elements, see Setup().
-function terminalChoice(El: any, choice: Choice, isMain: boolean, press: Press, palette: Palette) {
+function terminalChoice(El: any, choice: Choice, isMain: boolean, press: PressHandler, palette: Palette) {
 	const { Text, Button } = El;
 	return (
 		<Button

@@ -43,7 +43,7 @@ export function itemCost(item: Item, detail: Detail | undefined): number {
 }
 
 // ---- the facts
-// key: what a click on the value presses, to open the link.
+// key: what a click on the value presses, to open the link: v opens the pull request, u the page the item came from.
 type Fact = { label: string; value: string; key?: string };
 const FACT_LABEL_WIDTH = 14;
 
@@ -102,9 +102,13 @@ export function itemSituation(context: DrawContext, item: Item, detail: Detail |
 
 const mutedRow = ({ palette }: DrawContext, text: string): Row => [{ text, colour: palette.muted }];
 
+// The width of the name of a choice, in cells. The terminal recognises the row of a choice by it: see situationLines() in
+// screen-item.ts.
+export const CHOICE_LABEL_WIDTH = 11;
+
 // "Approve    “Build” starts."
 function choiceRow({ palette, width }: DrawContext, choice: string, result: string): Row {
-	const label = width < 60 ? `${choice}: ` : padToWidth(choice, 11);
+	const label = width < 60 ? `${choice}: ` : padToWidth(choice, CHOICE_LABEL_WIDTH);
 	return [
 		{ text: label, colour: palette.text, bold: true },
 		{ text: result, colour: palette.softText },

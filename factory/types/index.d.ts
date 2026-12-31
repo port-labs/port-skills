@@ -54,7 +54,8 @@ export type Line = {
 	away: Record<string, number>;
 };
 // short: how many characters of the text did not fit. whole: all of it is here, and it is not empty.
-// cp: the checkpoint that waits. form: its questions, when each one can be answered here. seen: a mark of the exact text and form this person was shown.
+// cp: the checkpoint that waits. form: its questions, when each one can be answered here. seen: a mark of the exact text and
+// form this person was shown.
 export type Question = { n: number; ask: string; options: string[] };
 export type Ask = {
 	cp: string;
@@ -116,7 +117,8 @@ export type Part = 'items' | 'lines' | 'stages' | 'runs';
 // roles: null when Port did not say.
 // hidden: open items that did not fit in the panel. away: the same ones, by state.
 // more.roles: some waiting items were not checked for this person's role. more.lost: some of those are not even here.
-// key: whose data this is, as server|org|user. missing: what Port did not let this person read. more: lists that were longer than what was loaded.
+// key: whose data this is, as server|org|user. missing: what Port did not let this person read. more: lists that were longer
+// than what was loaded.
 export type Data = {
 	key: string;
 	region: Region;
@@ -136,7 +138,8 @@ export type Data = {
 };
 // ---- changing something in Port
 export type Verb = 'approve' | 'reject' | 'answer' | 'continue' | 'retry' | 'pause' | 'resume';
-// What a person is about to do, tied to exactly what they saw: key says who they are, ver the state of the item or line, run and cp what waits, seen its text.
+// What a person is about to do, tied to exactly what they saw: key says who they are, ver the state of the item or line, run
+// and cp what waits, seen its text.
 export type Hold = { verb: Verb; id: string; key: string; ver: string; run: string; cp: string; seen: string };
 export type Order = Hold & { words: string; fields: Record<string, string> };
 // refused: nothing changed. unsure: it was sent, and Port did not show what came of it.
@@ -151,7 +154,8 @@ export type Job = {
 	at: number;
 };
 export type Pick = { text: string; own: boolean };
-// note: a reason or an answer is being written. who: whose screen it is, in the drawing's own copy. form: a question is being answered. sure: one yes away from sending. gone: Port changed it meanwhile.
+// note: a reason or an answer is being written. who: whose screen it is, in the drawing's own copy. form: a question is
+// being answered. sure: one yes away from sending. gone: Port changed it meanwhile.
 export type Mode = '' | 'search' | 'help' | 'note' | 'form' | 'sure' | 'gone';
 export type Nav = {
 	tab: number;
@@ -178,7 +182,8 @@ export type Nav = {
 // The last keys the side panel heard; n counts them all, so none is lost when several arrive at once.
 export type Press = { n: number; keys: string[] };
 export type Look = 'auto' | 'light' | 'dark';
-// acts: the person turned actions on. jobs: what they sent this session. tips: the first-time tips are on screen. note: a short message about the last press, such as "Opened in your browser".
+// acts: the person turned actions on. jobs: the last 30 actions they sent. tips: the first-time tips are on screen. note: a
+// short message about the last press, such as "Opened in your browser".
 export type View = {
 	light: boolean;
 	full: boolean;

@@ -79,7 +79,7 @@ function byLongestWait(one: Item, other: Item): number {
 	return one.id < other.id ? -1 : 1;
 }
 
-// What only this person, or their team, can move on.
+// What waits for this person or their team: decisions, and their own failed items.
 export const needsMe = (items: Item[]) => ({
 	toDecide: items.filter((item) => item.state === 'ask' && (item.forMe || item.forTeam)).sort(byLongestWait),
 	toFix: items.filter((item) => item.state === 'failed' && item.forMe).sort(byLongestWait),
@@ -154,9 +154,9 @@ function hasAllWords(text: string, search: string): boolean {
 // ---- lanes: a line with the work on it, each item at its stage
 export type Lane = { line: Line; items: Item[]; stages: { id: string; title: string; items: Item[] }[] };
 
-// sort: a place in LANE_SORTS. It may be past the end, and then starts over.
-export function buildLanes(items: Item[], lines: Line[], sort = 0): Lane[] {
-	const { score } = LANE_SORTS[sort % LANE_SORTS.length]!;
+// sortIndex: a place in LANE_SORTS. It may be past the end, and then starts over.
+export function buildLanes(items: Item[], lines: Line[], sortIndex = 0): Lane[] {
+	const { score } = LANE_SORTS[sortIndex % LANE_SORTS.length]!;
 	const lanes = lines.map((line) => buildLane(line, items, lines));
 	return lanes.sort(
 		(one, other) =>

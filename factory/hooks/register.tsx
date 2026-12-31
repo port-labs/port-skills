@@ -20,7 +20,8 @@ import { DARK, LIGHT } from './theme';
 
 // These two are written here, not imported: only then can Claude Code's validate say what the panel listens to.
 const PANE: typeof PANE_ID = 'factory';
-// Claude can call the same Port tools. While actions are on, here or in another window, a decision, a cancel or a delete needs the person's own yes, whatever they allowed before.
+// Claude can call the same Port tools. While actions are on, here or in another window, a decision, a cancel or a delete
+// needs the person's own yes, whatever they allowed before.
 const DECIDING = /^mcp__.+__((decide|cancel|delete)_work_item|submit_input_node_response)$/;
 
 export const register: Register = (on) => {
