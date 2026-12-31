@@ -31,7 +31,9 @@ export async function withTimeLimit<T>($: EngineInterface, ms: number, work: Pro
 			}),
 		]);
 	} finally {
-		timer?.cancel();
+		// Its type promises cancel. If a timer came without it, an error here would replace the answer of a call that went
+		// through. So every cancel in the panel is written like this.
+		timer?.cancel?.();
 	}
 }
 

@@ -29,7 +29,7 @@ export async function clearReminder($: EngineInterface) {
 // ---- checking
 export function startReminders($: EngineInterface) {
 	memory.nothingToCheck = false;
-	memory.reminderTimer?.cancel();
+	memory.reminderTimer?.cancel?.();
 	memory.reminderTimer = $.clock.every(300000, () => checkForWork($));
 	$.clock.after(1500, () => checkForWork($));
 }

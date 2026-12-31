@@ -31,7 +31,7 @@ export async function openPane($: EngineInterface, full: boolean, focus = true) 
 
 // Loads every minute, and every 10 seconds while someone is signing in.
 export function startTimer($: EngineInterface) {
-	memory.panelTimer?.cancel();
+	memory.panelTimer?.cancel?.();
 	memory.timerTicks = 0;
 	memory.panelTimer = $.clock.every(10000, async () => {
 		memory.timerTicks++;
@@ -67,7 +67,7 @@ export function wakePane($: EngineInterface, blank: boolean, shown: boolean) {
 }
 
 export async function paneClosed($: EngineInterface) {
-	memory.panelTimer?.cancel();
+	memory.panelTimer?.cancel?.();
 	memory.panelTimer = undefined;
 	memory.isChoosingRegion = false;
 	await updateView($, (view) => ({ ...view, shown: false, note: '' }));

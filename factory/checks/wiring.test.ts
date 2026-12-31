@@ -2,6 +2,7 @@
 // Most checks look at the code without its spaces and line breaks, so a new layout does not break them.
 import { expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
+import { withTimeLimit } from '../hooks/port-call';
 
 const HOOKS = new URL('../hooks/', import.meta.url);
 const files = readdirSync(HOOKS)
@@ -34,6 +35,13 @@ test('signing out and closing are heard from Claude Code itself', () => {
 	const openedId = /constPANE_ID='([^']+)'/.exec(pane)?.[1];
 	expect(matchedId).toBeDefined();
 	expect(openedId).toBe(matchedId);
+});
+
+test('a timer that can not be cancelled does not turn an answer into an error', async () => {
+	// any: only the clock, with a timer that its type does not allow.
+	const engine: any = { clock: { after: () => ({}) } };
+	expect(await withTimeLimit(engine, 1000, Promise.resolve('an answer'))).toBe('an answer');
+	for (const { name, code } of files) expect(withoutSpaces(code), name).not.toMatch(/\.cancel\(/);
 });
 
 test('Port is called in one place, behind the check that it is a read', () => {
