@@ -115,6 +115,40 @@ for (const [organization, message] of [
 	});
 }
 
+// What the choices on these screens open. In the app they are links.
+for (const [organization, choice, address] of [
+	['off', 'go-support', 'https://support.port.io/'],
+	['off', 'go-docs', 'https://docs.port.io/factory-lines/overview/'],
+	['empty', 'go-guide', 'https://docs.port.io/factory-lines/build-factory-lines/set-up-the-line/create-a-line/'],
+] as const) {
+	test(`${choice} opens ${address}`, async ($, on) => {
+		const world = createWorld(on, { organization });
+		const terminal = await openPanel($, world, 'terminal');
+		await press(world, terminal, choice);
+		expect(world.programsRun).toEqual([['open', address]]);
+		await terminal.unmount();
+
+		const app = await mountPanel($, 'desktop');
+		const links = await app.findAll({ type: 'Link' });
+		expect(links.map((link) => link.props.href)).toContain(address);
+		await app.unmount();
+	});
+}
+
+test('go-admin copies a message for the Port admin, with the page that explains it', async ($, on) => {
+	const world = createWorld(on);
+	// This role can read neither lines nor items.
+	world.organization = withTool(world.organization, 'list_entities', () => failWith(403));
+	const panel = await openPanel($, world, 'terminal');
+	expect(await appText(panel)).toContain('can’t read factory data');
+	await press(world, panel, 'go-admin');
+	expect(world.textsCopied.length).toBe(1);
+	expect(world.textsCopied[0]).toContain('could you let me read factory data in Port (Acme Example)?');
+	expect(world.textsCopied[0]).toContain('https://docs.port.io/factory-lines/build-factory-lines/permissions/');
+	expect(world.programsRun).toEqual([]);
+	await panel.unmount();
+});
+
 // ---- while it is open
 
 test('Port hangs: says so after 15 seconds, and Try again works', async ($, on) => {
@@ -363,12 +397,15 @@ for (const [what, isError, path] of [
 	['an answer', false, '/home/dana/secrets.json'],
 	['an answer', false, '/home/dana/.claude/projects/x/tool-results/toolu_other.txt'],
 	['an error', true, '/home/dana/.claude/projects/x/tool-results/toolu_plugin_1.txt'],
-	['an answer', false, '/projects/x/tool-results/mcp-a/../../secrets.json'],
-	['an answer', false, '/projects/x/tool-results/mcp-a\\..\\secrets.json'],
+	['an answer', false, '/home/dana/.claude/projects/x/tool-results/mcp-a/../../secrets.json'],
+	['an answer', false, '/home/dana/.claude/projects/x/tool-results/mcp-a\\..\\secrets.json'],
+	['an answer', false, '/home/dana/../x/projects/y/tool-results/mcp-1.txt'],
 ] as const) {
 	test(`${what} that names ${path}: no file is read`, async ($, on) => {
 		const world = createWorld(on);
-		world.fixedAnswer = { isError, content: [{ type: 'text', text: `No item called "saved to: ${path}"` }] };
+		// The path ends the text, as in Claude Code's own message. With anything but a space or a full stop after it, the panel would
+		// not take it for a path, and this could not fail.
+		world.fixedAnswer = { isError, content: [{ type: 'text', text: `No item called saved to: ${path}` }] };
 		world.files = { 'secrets.json': '{"key":"TOP-SECRET"}', '-1.txt': '{"key":"TOP-SECRET"}' };
 		const panel = await openPanel($, world);
 		expect(world.filesRead).toEqual([]);

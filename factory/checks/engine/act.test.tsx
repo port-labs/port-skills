@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing';
 import { org } from './port';
 import { DECIDES } from './actions';
 import {
+	askToPause,
 	askToRetry,
 	createWorldForActions,
 	letTimePass,
@@ -134,11 +135,10 @@ test('a yes typed ahead or pasted in the terminal is not taken', async ($, on) =
 test('keys in one burst can not swap the words after they were shown', async ($, on) => {
 	const world = createWorldForActions(on);
 	const panel = await openPanelWithActions($, world, 'terminal');
-	// Ask about the first line.
-	await type(world, panel, '3', 'p', 'o', 'k', 'return');
+	await askToPause(world, panel);
 	await readQuestion(world);
-	// Back, two letters, and a yes, with no time in between. Here every key still reaches the panel by itself,
-	// so the new question is too young for a yes. sending.test.tsx has the burst of which only the last key arrives.
+	// Back to the reason, two more letters, and a yes, with no time in between. It is stopped because it answers another question
+	// than the one that was on screen. Here every key reaches the panel. In sending.test.tsx only the last one does.
 	const burst = ['n', 'X', 'X', 'return', 'y'];
 	await Promise.all(burst.map((key) => panel.key({ key, in: 'screen' })));
 	await waitUntilOver(world);

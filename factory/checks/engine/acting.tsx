@@ -1,8 +1,9 @@
 // For the tests of actions, act.test.tsx and sending.test.tsx: a Port that takes them, and the waits around a yes.
+import { expect } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 import type { On } from 'claude-code';
 import { org } from './port';
-import { SECOND, createWorld, openPanel, press, runFactory } from './world';
+import { SECOND, createWorld, openPanel, press, runFactory, terminalText, type } from './world';
 import type { Panel, World, WorldOptions } from './world';
 
 // A world with a Port that also takes actions.
@@ -40,3 +41,12 @@ export async function waitUntilOver(world: World) {
 // ACME-104 failed, so it can be retried. This stops at the question, before the yes.
 export const askToRetry = (world: World, panel: Panel) =>
 	press(world, panel, 'tab-1', 'i-ACME-104', 'act-retry', 'hold-next');
+
+// In the terminal: pausing a line, with the reason "ok". This stops at the question, before the yes. The first line on
+// screen is paused already, so it is the second one.
+export async function askToPause(world: World, panel: Panel) {
+	await type(world, panel, '3', 'down', 'p', 'o', 'k', 'return');
+	const text = await terminalText(panel);
+	expect(text).toContain('Pause this line?');
+	expect(text).toContain('Your reason: ok');
+}
