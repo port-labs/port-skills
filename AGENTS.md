@@ -41,4 +41,5 @@ relevant `skills/*/SKILL.md` instead of this file.
   stays `false`: decisions are made in Port until its tool can tie them to one
   stage run. Run `factory/checks/run.sh` after a change (needs Bun and Claude Code). Keep `hooks/` out of the repo root, where the Copilot and
   Devin plugins look for hooks, and don't add `engines` to `plugin.json`: it
-  would take the skills away from people on an older Claude Code.
+  would take the skills away from people on an older Claude Code. CI checks the
+  layout with `npx -y prettier@3.10.3 --check 'factory/**/*.{ts,tsx,cjs}'`.
