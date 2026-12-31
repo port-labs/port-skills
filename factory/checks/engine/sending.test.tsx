@@ -33,17 +33,17 @@ import {
 } from './world';
 import type { Organization, Panel, World } from './world';
 
-// Port gets the retry, and answers only when the test calls answerRetry().
-function holdRetry(organization: Organization) {
-	let answerRetry = () => {};
+// Port gets this call, and answers only when the test calls answerNow().
+function holdTool(organization: Organization, tool: string) {
+	let answerNow = () => {};
 	const held = new Promise<void>((resolve) => {
-		answerRetry = resolve;
+		answerNow = resolve;
 	});
-	const holding = withTool(organization, 'retry_work_item', async (askPort) => {
+	const holding = withTool(organization, tool, async (askPort) => {
 		await held;
 		return askPort();
 	});
-	return { holding, answerRetry };
+	return { holding, answerNow };
 }
 
 // The same organization, with another person in the place of Dana: signed in, with the same items and the same rights.
@@ -83,7 +83,7 @@ async function messageAfter(panel: Panel, ...keys: string[]): Promise<Message> {
 	return { nav, sel: '', act };
 }
 
-async function send(world: World, panel: Panel, message: Message) {
+async function postMessage(world: World, panel: Panel, message: Message) {
 	await panel.post(message as any, { in: 'screen' }); // plain data, which its type does not say
 	await world.clock.settle();
 }
@@ -141,7 +141,7 @@ test('someone else of the same organization comes while an action is sent: they 
 	const panel = await openPanelWithActions($, world);
 	await askToRetry(world, panel);
 	await readQuestion(world);
-	const { holding, answerRetry } = holdRetry(world.organization);
+	const { holding, answerNow } = holdTool(world.organization, 'retry_work_item');
 	world.organization = holding;
 	await press(world, panel, 'hold-yes');
 	expect(changesSent(world)).toEqual(['retry_work_item']);
@@ -155,7 +155,7 @@ test('someone else of the same organization comes while an action is sent: they 
 	expect(await appText(panel)).not.toMatch(ofFirstPerson);
 	expect(await panel.find({ key: 'act-retry' })).toBeDefined();
 
-	answerRetry();
+	answerNow();
 	await waitForResult(world);
 	expect(await appText(panel)).not.toMatch(ofFirstPerson);
 	await waitUntilOver(world);
@@ -181,6 +181,31 @@ test('a second action while the first one is sent: not taken', async ($, on) => 
 	await panel.unmount();
 });
 
+// After the yes, the panel first reads the item again, and only then sends the change.
+test('someone else signs in between that check and the change: nothing is sent', async ($, on) => {
+	const world = createWorldForActions(on);
+	const panel = await openPanelWithActions($, world);
+	await askToRetry(world, panel);
+	await readQuestion(world);
+	const organization = world.organization;
+	const { holding, answerNow } = holdTool(organization, 'get_work_item');
+	world.organization = holding;
+	const callsBefore = world.portCalls.length;
+	await press(world, panel, 'hold-yes');
+	expect(world.portCalls.slice(callsBefore).map((call) => call.tool)).toContain('get_work_item');
+
+	world.organization = withNoorForDana(organization);
+	await press(world, panel, 'b-g');
+	expect(await appText(panel)).toContain('Acme Example, noor');
+
+	// What comes now is still the answer for the first person, and the item did not change.
+	answerNow();
+	await waitUntilOver(world);
+	expect(changesSent(world)).toEqual([]);
+	expectOnlyReads(world);
+	await panel.unmount();
+});
+
 // ---- a yes to something else than what was on screen
 
 test('the words change and the yes comes in one frame: that was not confirmed', async ($, on) => {
@@ -191,7 +216,7 @@ test('the words change and the yes comes in one frame: that was not confirmed', 
 	const yesToOtherWords = await messageAfter(panel, 'n', 'X', 'X', 'return', 'y');
 	expect(yesToOtherWords.act?.send?.words).toBe('okXX');
 
-	await send(world, panel, yesToOtherWords);
+	await postMessage(world, panel, yesToOtherWords);
 	expect(await terminalText(panel)).toContain('That was not confirmed. Nothing was sent.');
 	await waitUntilOver(world);
 	expect(changesSent(world)).toEqual([]);
@@ -218,19 +243,19 @@ async function retryUntilUnsure($: Engine, world: World) {
 test('a yes from an old screen, after an action that may have gone through: not sent again', async ($, on) => {
 	const world = createWorldForActions(on);
 	const { panel, yes } = await retryUntilUnsure($, world);
-	await send(world, panel, yes);
+	await postMessage(world, panel, yes);
 	await waitForResult(world);
 	expect(await terminalText(panel)).toContain('That was not confirmed. Nothing was sent.');
 	expect(changesSent(world)).toEqual(['retry_work_item']);
 	await panel.unmount();
 });
 
-test('nor when the old screen shows its question again for long enough', async ($, on) => {
+test('an old screen shows its question again for long enough, after an action that may have gone through: not sent again', async ($, on) => {
 	const world = createWorldForActions(on);
 	const { panel, question, yes } = await retryUntilUnsure($, world);
-	await send(world, panel, question);
+	await postMessage(world, panel, question);
 	await readQuestion(world);
-	await send(world, panel, yes);
+	await postMessage(world, panel, yes);
 	await waitForResult(world);
 	expect(await terminalText(panel)).toContain('It changed in Port since you read it. Nothing was sent.');
 	expect(changesSent(world)).toEqual(['retry_work_item']);
@@ -252,10 +277,11 @@ test('Port stops answering while the question is open: no yes, not even from an 
 	// Port is back, but the panel has not seen that yet. So only its own checks can stop the yes.
 	world.organization = workingOrganization;
 	await type(world, panel, 'y');
+	expect(await terminalText(panel)).toContain('You can confirm when it does');
 	await waitForResult(world);
 	expect(changesSent(world)).toEqual([]);
 
-	await send(world, panel, yes);
+	await postMessage(world, panel, yes);
 	expect(await terminalText(panel)).toContain('Port is not answering. Nothing was sent.');
 	await waitForResult(world);
 	expect(changesSent(world)).toEqual([]);

@@ -409,6 +409,7 @@ for (const [what, isError, path] of [
 		world.fixedAnswer = { isError, content: [{ type: 'text', text: `No item called saved to: ${path}` }] };
 		world.files = { 'secrets.json': '{"key":"TOP-SECRET"}', '-1.txt': '{"key":"TOP-SECRET"}' };
 		const panel = await openPanel($, world);
+		expect(world.portCalls.length).toBeGreaterThan(0);
 		expect(world.filesRead).toEqual([]);
 		expect(await appText(panel)).not.toContain('TOP-SECRET');
 		await panel.unmount();

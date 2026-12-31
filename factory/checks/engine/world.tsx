@@ -1,4 +1,4 @@
-// What the test files share: a pretend Port, disk, clock and Claude Code around the real panel, and short names for
+// What the five test files share: a pretend Port, disk, clock and Claude Code around the real panel, and short names for
 // what a person does and sees. run.sh puts this file in hooks/ of a copy of the plugin, so its imports are relative to hooks/.
 import { expect, mock, test as testInKit } from 'claude-code/testing';
 import type { Engine, MockClock, Mounted, TestBody } from 'claude-code/testing';
