@@ -2,7 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import { NOW, org } from './port';
 import type { Verb } from '../types';
-import { loadAll, onlyReads, readItem } from '../hooks/load';
+import { readItem } from '../hooks/read-item';
+import { loadAll, onlyReads } from '../hooks/read-port';
 import { WRITES, complete, onlyWrites, request, send } from '../hooks/send';
 import { fieldsOf } from '../hooks/step';
 

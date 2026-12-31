@@ -3,7 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import { app, full, setup, terminal } from './draw';
 import type { Scenario } from './port';
 import type { Gate } from '../types';
-import { portLabel, whyQueued } from '../hooks/kit';
+import { portButtonLabel } from '../hooks/actions';
+import { whyQueued } from '../hooks/work';
 
 const F = Object.fromEntries(
 	await Promise.all(
@@ -97,9 +98,9 @@ describe('nothing pretends to act', () => {
 				if (!a.draw().press[`i-${i.id}`]) continue;
 				const t = a.click(`i-${i.id}`);
 				expect(t.labels.filter((l) => ACTS.test(l))).toEqual([]);
-				expect(t.labels.some((l) => l.trim() === `${portLabel(i, f.details[i.id])} ↗`)).toBe(true);
+				expect(t.labels.some((l) => l.trim() === `${portButtonLabel(i, f.details[i.id])} ↗`)).toBe(true);
 				const w = terminal(120, 40, f, { tab: 1, sel: i.id }).draw();
-				expect(w.text).toContain(`o ${portLabel(i, f.details[i.id])}`);
+				expect(w.text).toContain(`o ${portButtonLabel(i, f.details[i.id])}`);
 				expect(w.text.match(/ [artpn] {1,2}(Approve|Reject|Retry|Take over|Pause|New work).*/)?.[0] ?? '').toBe('');
 			}
 		});
@@ -336,8 +337,8 @@ test('hidden lines are named, also when nothing is open', () => {
 });
 test('a line that was only partly read promises nothing', () => {
 	const l = { ...T.data.lines[0]!, status: 'active', held: 1, max: 15 };
-	expect(whyQueued(l, true).why).not.toMatch(/within minutes/);
-	expect(whyQueued(l).why).toMatch(/within minutes/);
+	expect(whyQueued(l, true).reason).not.toMatch(/within minutes/);
+	expect(whyQueued(l).reason).toMatch(/within minutes/);
 });
 test('a link to copy by hand is shown whole', () => {
 	const url = 'https://app.port.io/org_1/_factory_work_itemEntity?identifier=' + 'ACME-'.repeat(20);

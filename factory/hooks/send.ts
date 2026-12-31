@@ -1,9 +1,9 @@
 // The one file that changes something in Port. An action goes out once, for exactly what the person saw, and is never repeated:
 // read it again, compare, send, then read until Port shows what came of it. Nothing here knows about Claude Code.
 import type { Job, Order, Verb } from '../types';
-import { DECIDES } from './kit';
-import { mark } from './load';
-import type { Call } from './load';
+import { DECIDES } from './actions';
+import { mark } from './read-item';
+import type { Call } from './read-port';
 
 // Every tool that may change Port, with the only inputs it may get. A line is only ever paused or resumed: this tool can also create one.
 export const WRITES: Record<string, readonly string[]> = {

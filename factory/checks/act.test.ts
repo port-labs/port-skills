@@ -1,8 +1,8 @@
 // From a key or a click to an order: always asked first, always about exactly what is on screen. And both layouts say so.
 import { describe, expect, test } from 'bun:test';
 import { app, full, terminal } from './draw';
-import { DECIDES, KEY, lineOffers, offers, plan } from '../hooks/kit';
-import { form, mark } from '../hooks/load';
+import { ACTION_KEY, confirmationText, DECIDES, lineOffers, offers } from '../hooks/actions';
+import { form, mark } from '../hooks/read-item';
 import { START, click, step } from '../hooks/step';
 import type { Detail } from '../types';
 
@@ -121,7 +121,7 @@ describe('reject', () => {
 		expect(run('ACME-102', ['r', 'return', 'y', 'backspace', 'return', 'y']).acts).toEqual([]);
 		const r = run('ACME-102', ['r', ...words('No way'), 'return']);
 		expect(r.s.mode).toBe('sure');
-		expect(plan(r.s.hold, r.s, d, F.details['ACME-102']).says.join()).toContain('No way');
+		expect(confirmationText(r.s.hold, r.s, d, F.details['ACME-102']).paragraphs.join()).toContain('No way');
 		expect(run('ACME-102', ['r', ...words('No way'), 'return', 'y']).act.send).toMatchObject({
 			verb: 'reject',
 			words: 'No way',
@@ -272,7 +272,15 @@ describe('on screen', () => {
 		expect(a.click('i-ACME-102').text).toContain('Port did not confirm this.');
 	});
 	test('every key on a button is the key that does it', () =>
-		expect(KEY).toEqual({ approve: 'a', reject: 'r', answer: 'a', continue: 'w', retry: 'r', pause: 'p', resume: 'p' }));
+		expect(ACTION_KEY).toEqual({
+			approve: 'a',
+			reject: 'r',
+			answer: 'a',
+			continue: 'w',
+			retry: 'r',
+			pause: 'p',
+			resume: 'p',
+		}));
 });
 describe('what is confirmed is what is on screen', () => {
 	const alter = (id: string, item: any, ask?: any) => ({

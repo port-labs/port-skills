@@ -1,7 +1,7 @@
 // Actions on the real engine: what goes to Port, and what must not. run.sh runs this twice: as released, and with DECIDES switched on in the copy.
 import { expect, mock, test } from 'claude-code/testing';
 import { NOW, org } from './port';
-import { DECIDES } from './kit';
+import { DECIDES } from './actions';
 
 type Links = Record<'eu' | 'us', string>; // the server that answers, or '!reason'
 const READS = ['describe_user_details', 'list_entities', 'get_work_item', 'simulate_blueprint_permissions'];

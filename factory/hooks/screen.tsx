@@ -2,106 +2,63 @@
 // The screen is built as rows of coloured text, so every click lands on exactly what is drawn.
 import type { Data, Detail, Item, Nav, Press, View } from '../types';
 import {
-	DARK,
+	ACTION_KEY,
+	ACTION_LABEL,
+	ACTION_NOTE,
+	ACTIONS_OFF,
+	betaBadge,
+	confirmationText,
 	DECIDES,
-	KEY,
-	LABEL,
-	lay,
-	LIGHT,
-	NONE,
-	SORTS,
-	STATE,
-	STATES,
-	WORDS,
-	badge,
-	jobOf,
+	firstTimeTips,
 	lineOffers,
 	offers,
-	plan,
-	tips,
-	advice,
-	agent,
-	ago,
-	avg,
-	awayOf,
-	chop,
-	count,
-	countOf,
-	cut,
-	dur,
-	findLine,
-	forMe,
-	heldOf,
-	hiddenFrom,
-	allRead,
-	inAll,
-	isLive,
-	UNSURE,
-	leftOut,
-	lineName,
+	portButtonLabel,
+} from './actions';
+import { itemCost, itemFacts, itemSituation } from './item-summary';
+import type { DrawContext } from './item-summary';
+import { buttonRow, fitRow, fitRows, makeClickable, mergeSpans, rowWidth, spreadRow, wrapButtons } from './rows';
+import type { Row, Span } from './rows';
+import {
+	countLabel,
+	formatAge,
+	formatDollars,
+	formatDuration,
 	linkName,
-	locked,
-	needsMe,
+	nameFromEmail,
+	padToWidth,
+	shorten,
+	startThatFits,
+	wrapText,
+} from './text';
+import { DARK, LIGHT, STATE, STATE_ORDER } from './theme';
+import type { Palette } from './theme';
+import {
+	averageCost,
+	countInState,
+	findLines,
+	isAgentRun,
+	isEverythingRead,
+	isLiveLane,
+	LANE_SORTS,
+	leftOutNotice,
+	lineName,
+	MAYBE_MORE_FOR_YOU,
+	missingPartNames,
+	needsMeCount,
 	nextStage,
-	oldest,
-	pad,
-	people,
-	portLabel,
-	team,
-	total as openWork,
-	usd,
-	waitsOn,
-	who,
+	notShownCount,
+	openCountInState,
+	openItemCount,
+	slotsHeld,
+	waitingOnNames,
+	waitingOnText,
+	waitingSince,
 	whyQueued,
-} from './kit';
-import type { Lane, Pal } from './kit';
+} from './work';
+import type { Lane } from './work';
 import { START, click, place, step } from './step';
 import type { Act } from './step';
 type Props = { data: Data; details: Record<string, Detail>; view: View; nav: Nav; press: Press };
-type Span = { t: string; c?: string; b?: string; w?: boolean; u?: boolean; k?: string };
-type Row = Span[];
-export type Ctx = {
-	p: Pal;
-	d: Data;
-	det: Record<string, Detail>;
-	s: Nav;
-	v: ReturnType<typeof place>;
-	W: number;
-	H: number;
-	wide: boolean;
-	most: number;
-	now: number;
-	view?: View;
-};
-
-const len = (r: Row) => r.reduce((n, x) => n + x.t.length, 0);
-// Makes a row exactly w cells wide, on one background.
-const fit = (r: Row, w: number, bg: string): Row => {
-	const out: Row = [];
-	let left = w;
-	for (const x of r) {
-		if (left <= 0) break;
-		const t = x.t.length > left ? cut(x.t, left).padEnd(left) : x.t;
-		out.push({ ...x, t, b: x.b ?? bg });
-		left -= t.length;
-	}
-	if (left > 0) out.push({ t: ' '.repeat(left), b: bg });
-	return out;
-};
-// Neighbours that look alike become one span: a drawing may hold 100,000 characters in all.
-const join = (r: Row, p: Pal): Row =>
-	r.reduce((o: Row, x) => {
-		const l = o[o.length - 1],
-			b = x.b ?? p.bg;
-		if (l && l.b === b && !!l.w === !!x.w && !!l.u === !!x.u && (l.c === x.c || (!x.t.trim() && !x.u))) l.t += x.t;
-		else o.push({ ...x, b, k: undefined });
-		return o;
-	}, []);
-const box = (rows: Row[], w: number, h: number, bg: string) =>
-	Array.from({ length: h }, (_, n) => fit(rows[n] ?? [], w, rows[n]?.[0]?.b ?? bg));
-const ends = (a: Row, b: Row, w: number): Row => [...a, { t: ' '.repeat(Math.max(1, w - len(a) - len(b))) }, ...b];
-const link = (rows: Row[], k: string): Row[] => rows.map((r) => r.map((x) => ({ ...x, k: x.k ?? k })));
-
 // Port's text is markdown. Only its marks are styled: globs, sums, code, link addresses and spacing in code stay exactly as written.
 const ON = '\uf8f0',
 	OFF = '\uf8f1';
@@ -143,7 +100,7 @@ export function bits(line: string, bold = false, all = line): Bit[] {
 	flush();
 	return out;
 }
-function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
+function prose(md: string, w0: number, p: Palette, c = p.softText): Row[] {
 	const w = Math.max(6, w0),
 		out: Row[] = [],
 		lines = md
@@ -151,7 +108,7 @@ function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
 			.replace(/^\n+|\s+$/g, '')
 			.split('\n'),
 		gap = () => {
-			if (out.length && len(out[out.length - 1]!)) out.push([]);
+			if (out.length && rowWidth(out[out.length - 1]!)) out.push([]);
 		};
 	let code = '';
 	lines.forEach((raw, at) => {
@@ -160,7 +117,7 @@ function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
 		if (!code && open) {
 			code = open[1]!;
 			if (open[2]!.startsWith('mermaid'))
-				out.push([{ t: 'Diagram, as its source text. Open the item in Port to see it drawn.', c: p.muted }]);
+				out.push([{ text: 'Diagram, as its source text. Open the item in Port to see it drawn.', colour: p.muted }]);
 			if (/^$|^[a-z\d+#.-]{1,12}\s*$|^mermaid\s*$/.test(open[2]!)) return;
 			raw = open[2]!;
 		} // words after the fence are text, not a language
@@ -171,10 +128,10 @@ function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
 		if (code) {
 			let t = raw;
 			do {
-				const q = chop(t, w - 2) || t.slice(0, 1);
+				const q = startThatFits(t, w - 2) || t.slice(0, 1);
 				out.push([
-					{ t: '│ ', c: p.line },
-					{ t: q, c: p.text },
+					{ text: '│ ', colour: p.border },
+					{ text: q, colour: p.text },
 				]);
 				t = t.slice(q.length);
 			} while (t);
@@ -201,13 +158,13 @@ function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
 					? ''
 					: ' '.repeat(lead),
 			hang = Math.min(mark.length, Math.floor(w / 2));
-		let row: Row = mark ? [{ t: mark, c: p.muted }] : [],
+		let row: Row = mark ? [{ text: mark, colour: p.muted }] : [],
 			n = mark.length,
 			space = 0,
 			group: Bit[] = [];
 		const next = () => {
 			out.push(row);
-			row = hang ? [{ t: ' '.repeat(hang) }] : [];
+			row = hang ? [{ text: ' '.repeat(hang) }] : [];
 			n = hang;
 			space = 0;
 		};
@@ -216,19 +173,19 @@ function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
 			const size = group.reduce((q, x) => q + x.t.length, 0);
 			if (n > hang && n + space + size > w) next();
 			if (space && n > hang) {
-				row.push({ t: ' '.repeat(space) });
+				row.push({ text: ' '.repeat(space) });
 				n += space;
 			}
 			space = 0;
 			for (const x of group)
 				for (let t = x.t; t;) {
 					if (n >= w) next();
-					const q = chop(t, w - n) || (n > hang ? '' : t.slice(0, 2));
+					const q = startThatFits(t, w - n) || (n > hang ? '' : t.slice(0, 2));
 					if (!q) {
 						next();
 						continue;
 					}
-					row.push({ t: q, c: x.w || x.code ? p.text : c, w: x.w && !label });
+					row.push({ text: q, colour: x.w || x.code ? p.text : c, bold: x.w && !label });
 					n += q.length;
 					t = t.slice(q.length);
 				}
@@ -243,35 +200,13 @@ function prose(md: string, w0: number, p: Pal, c = p.text2): Row[] {
 				} else group.push({ ...x, t });
 			}
 		if (group.length) put();
-		out.push(label ? row.map((x) => ({ ...x, c: p.muted })) : row);
+		out.push(label ? row.map((x) => ({ ...x, colour: p.muted })) : row);
 	});
 	return out;
 }
-const button = (p: Pal, k: string, label: string, kind: 'pri' | 'sec' = 'sec', act = k): Row => {
-	const pri = kind === 'pri',
-		b = pri ? p.pri : p.hover;
-	return [
-		{ t: ` ${k === 'return' ? 'enter' : k} `, b, c: pri ? p.priFg : p.muted, k: act },
-		{ t: `${label} `, b, c: pri ? p.priFg : p.text, w: pri, k: act },
-		{ t: '  ' },
-	];
-};
-// Buttons never clip: what does not fit goes to the next row.
-const flow = (bs: Row[], w: number): Row[] => {
-	const out: Row[] = [[]];
-	for (const b of bs) {
-		if (len(out[out.length - 1]!) + len(b) - 2 > w && out[out.length - 1]!.length) out.push([]);
-		out[out.length - 1]!.push(...b);
-	}
-	return out;
-};
-
-// Port's own total can miss a run that was taken over, so an open item adds up its runs.
-export const total = (it: Item, x: Detail | undefined) =>
-	x?.ran ? Object.values(x.work).reduce((n, y) => n + y[1], 0) : it.cost;
 // The line's stages with what each one took: tries, and cost. The stage it stands on carries the item's own mark.
-function stages(q: Ctx, it: Item, x: Detail | undefined, w: number, most = 99): Row[] {
-	const { p, d } = q,
+function stages(q: DrawContext, it: Item, x: Detail | undefined, w: number, most = 99): Row[] {
+	const { palette: p, data: d } = q,
 		line = d.lines.find((l) => l.id === it.line),
 		at = line?.stages.findIndex((y) => y.id === it.stage) ?? -1;
 	if (!line?.stages.length) return [];
@@ -279,17 +214,24 @@ function stages(q: Ctx, it: Item, x: Detail | undefined, w: number, most = 99): 
 		const [tries, cost] = x?.work[y.id] ?? [0, 0],
 			here = n === at,
 			ok = !here && !!x?.passed.includes(y.id),
-			[g, , c] = STATE[it.state]!;
+			{ mark: g, colour: c } = STATE[it.state]!;
 		const right: Row = tries
 			? [
-					{ t: tries > 1 ? count(tries, 'try', 'tries') : '', c: p.muted },
-					{ t: (cost ? usd(cost) : '-').padStart(9), c: here ? p.text : p.muted },
+					{ text: tries > 1 ? countLabel(tries, 'try', 'tries') : '', colour: p.muted },
+					{ text: (cost ? formatDollars(cost) : '-').padStart(9), colour: here ? p.text : p.muted },
 				]
 			: [];
-		return ends(
+		return spreadRow(
 			[
-				{ t: here ? `${g} ` : ok ? '✓ ' : tries ? '✕ ' : '○ ', c: here ? p[c] : ok ? p.ok : tries ? p.bad : p.line },
-				{ t: cut(y.title, Math.max(6, w - 3 - len(right))), c: here ? p.pri : ok || tries ? p.text2 : p.muted, w: here },
+				{
+					text: here ? `${g} ` : ok ? '✓ ' : tries ? '✕ ' : '○ ',
+					colour: here ? p[c] : ok ? p.success : tries ? p.danger : p.border,
+				},
+				{
+					text: shorten(y.title, Math.max(6, w - 3 - rowWidth(right))),
+					colour: here ? p.primary : ok || tries ? p.softText : p.muted,
+					bold: here,
+				},
 			],
 			right,
 			w,
@@ -300,11 +242,11 @@ function stages(q: Ctx, it: Item, x: Detail | undefined, w: number, most = 99): 
 		sum = (n: 0 | 1) => gone.reduce((t, [, y]) => t + y[n], 0);
 	if (gone.length)
 		rows.push(
-			ends(
-				[{ t: '  Earlier stages', c: p.muted }],
+			spreadRow(
+				[{ text: '  Earlier stages', colour: p.muted }],
 				[
-					{ t: count(sum(0), 'try', 'tries'), c: p.muted },
-					{ t: (sum(1) ? usd(sum(1)) : '-').padStart(9), c: p.muted },
+					{ text: countLabel(sum(0), 'try', 'tries'), colour: p.muted },
+					{ text: (sum(1) ? formatDollars(sum(1)) : '-').padStart(9), colour: p.muted },
 				],
 				w,
 			),
@@ -312,66 +254,41 @@ function stages(q: Ctx, it: Item, x: Detail | undefined, w: number, most = 99): 
 	if (rows.length <= most) return rows;
 	const from = Math.max(0, Math.min(at - 1, rows.length - most + 1)),
 		show = rows.slice(from, from + most - 1);
-	return [...show, [{ t: `  and ${count(rows.length - show.length, 'other stage')}`, c: p.muted }]];
-}
-export function facts(q: Ctx, it: Item, x: Detail | undefined, w: number): Row[] {
-	const { p, d } = q,
-		me = (e: string) => (e.toLowerCase() === d.me.toLowerCase() ? 'you' : who(e)),
-		all: [string, string, string?][] = [
-			['Assigned to', it.owner ? me(it.owner) : 'nobody'],
-			...(x?.team.length ? [['Team', x.team.map(team).join(', ')] as [string, string]] : []),
-			...(x?.made ? [['Created', `${ago(x.made, q.now)} ago`] as [string, string]] : []),
-			['Cost so far', total(it, x) ? usd(total(it, x)) : 'nothing yet'],
-			...(x && !x.error
-				? [
-						...(x.helped ? [['Human help', count(x.helped, 'time')] as [string, string]] : []),
-						...(x.pr ? [['Pull request', linkName(x.pr), 'v'] as [string, string, string]] : []),
-						...(x.source
-							? [['Came from', linkName(x.source, 'item').replace(/^item on /, ''), 'u'] as [string, string, string]]
-							: []),
-					]
-				: []),
-		];
-	return all.flatMap(([a, t, k]) =>
-		lay(t, w - 14).map((r, n): Row => [
-			{ t: pad(n ? '' : a, 14), c: p.muted },
-			{ t: r, c: p.text2, k, u: !!k },
-		]),
-	);
+	return [...show, [{ text: `  and ${countLabel(rows.length - show.length, 'other stage')}`, colour: p.muted }]];
 }
 // The full window keeps both beside the text.
-function side(q: Ctx, it: Item, x: Detail | undefined, w: number, h: number): Row[] {
-	const { p } = q,
-		t = (a: string): Row => [{ t: a, c: p.text, w: true }],
-		f = facts(q, it, x, w),
+function side(q: DrawContext, it: Item, x: Detail | undefined, w: number, h: number): Row[] {
+	const { palette: p } = q,
+		t = (a: string): Row => [{ text: a, colour: p.text, bold: true }],
+		f = itemFacts(q, it, x, w),
 		st = stages(q, it, x, w, Math.max(4, h - f.length - 4));
 	return [...(st.length ? [t('Stages'), ...st, []] : []), t('Facts'), ...f].slice(0, h);
 }
 const SIDE = 36;
 // Two columns when there is room: the text at a readable width, then the stages and facts.
-const beside = (main: Row[], right: Row[], w: number, p: Pal): Row[] =>
+const beside = (main: Row[], right: Row[], w: number, p: Palette): Row[] =>
 	Array.from({ length: Math.max(main.length, right.length) }, (_, n) => [
-		...fit(main[n] ?? [], w, p.bg),
-		{ t: ' │ ', c: p.line },
+		...fitRow(main[n] ?? [], w, p.background),
+		{ text: ' │ ', colour: p.border },
 		...(right[n] ?? []),
 	]);
 
 // Everything there is to read about an item, most useful first for what this person has to do.
-function reading(q: Ctx, it: Item, x: Detail | undefined, w: number, wide = false): Row[] {
-	const { p } = q,
-		h = (t: string): Row => [{ t, c: p.text, w: true }],
+function reading(q: DrawContext, it: Item, x: Detail | undefined, w: number, wide = false): Row[] {
+	const { palette: p } = q,
+		h = (t: string): Row => [{ text: t, colour: p.text, bold: true }],
 		out: Row[] = [];
 	const add = (t: string, rows: Row[]) => {
 		if (rows.length) out.push(...(out.length ? [[]] : []), h(t), ...rows);
 	};
-	if (!x) return [[{ t: 'Reading the details from Port…', c: p.muted }]];
+	if (!x) return [[{ text: 'Reading the details from Port…', colour: p.muted }]];
 	if (x.error)
-		return [h('Port did not return the details'), ...prose(x.error, w, p, p.muted), [], button(p, 'g', 'Try again')];
+		return [h('Port did not return the details'), ...prose(x.error, w, p, p.muted), [], buttonRow(p, 'g', 'Try again')];
 	const told = [...x.runs].reverse().find((r) => r.why);
 	if (it.state === 'ask' && told)
 		add(
 			'What was asked for last time',
-			prose(told.why, w - 2, p, p.text).map((r) => [{ t: '▎ ', c: p.warn }, ...r]),
+			prose(told.why, w - 2, p, p.text).map((r) => [{ text: '▎ ', colour: p.warning }, ...r]),
 		);
 	if (it.state === 'failed') add('Why it stopped', prose(x.failed || it.reason || 'It left no reason.', w, p));
 	if (x.ask?.kind === 'question')
@@ -383,43 +300,53 @@ function reading(q: Ctx, it: Item, x: Detail | undefined, w: number, wide = fals
 			const ok = r.outcome === 'success',
 				open = !r.outcome,
 				title =
-					q.d.lines.find((l) => l.id === it.line)?.stages.find((y) => y.id === r.stage)?.title ?? r.stage.replace(/_/g, ' ');
+					q.data.lines.find((l) => l.id === it.line)?.stages.find((y) => y.id === r.stage)?.title ??
+					r.stage.replace(/_/g, ' ');
 			const now = open && it.state !== 'running' ? STATE[it.state]! : STATE.running!,
 				top: Row = [
-					{ t: open ? `${now[0]} ` : ok ? '✓ ' : '✕ ', c: open ? p[now[2]] : ok ? p.ok : p.bad },
-					{ t: pad(title + (r.n > 1 ? `, try ${r.n}` : ''), Math.max(8, Math.min(26, w - 30))), c: p.text2 },
+					{ text: open ? `${now.mark} ` : ok ? '✓ ' : '✕ ', colour: open ? p[now.colour] : ok ? p.success : p.danger },
 					{
-						t: pad(open ? (it.state === 'ask' ? ' needs answer' : ' open now') : ' ' + r.outcome.replace(/_/g, ' '), 15),
-						c: p.muted,
+						text: padToWidth(title + (r.n > 1 ? `, try ${r.n}` : ''), Math.max(8, Math.min(26, w - 30))),
+						colour: p.softText,
 					},
-					{ t: agent(r) && r.secs ? dur(r.secs).padStart(5) : '     ', c: p.muted },
-					{ t: r.cost ? usd(r.cost).padStart(8) : '', c: p.muted },
+					{
+						text: padToWidth(
+							open ? (it.state === 'ask' ? ' needs answer' : ' open now') : ' ' + r.outcome.replace(/_/g, ' '),
+							15,
+						),
+						colour: p.muted,
+					},
+					{ text: isAgentRun(r) && r.secs ? formatDuration(r.secs).padStart(5) : '     ', colour: p.muted },
+					{ text: r.cost ? formatDollars(r.cost).padStart(8) : '', colour: p.muted },
 				];
 			const why =
 				r.note && !(it.state === 'failed' && r === tries[tries.length - 1])
-					? prose(r.note, w - 2, p, p.muted).filter((y) => len(y))
+					? prose(r.note, w - 2, p, p.muted).filter((y) => rowWidth(y))
 					: [];
 			return [
 				top,
 				...why
 					.slice(0, 2)
 					.map((y, n): Row => [
-						{ t: '  ' },
+						{ text: '  ' },
 						...(n === 1 && why.length > 2
-							? [...y.slice(0, -1), { ...y[y.length - 1]!, t: cut(y[y.length - 1]!.t + '  ', y[y.length - 1]!.t.length) }]
+							? [
+									...y.slice(0, -1),
+									{ ...y[y.length - 1]!, text: shorten(y[y.length - 1]!.text + '  ', y[y.length - 1]!.text.length) },
+								]
 							: y),
 					]),
 			];
 		});
 	if (x.ran > tries.length)
-		history.unshift([{ t: `  ${count(x.ran - tries.length, 'earlier try', 'earlier tries')}`, c: p.muted }]);
+		history.unshift([{ text: `  ${countLabel(x.ran - tries.length, 'earlier try', 'earlier tries')}`, colour: p.muted }]);
 	const past = () => {
 		if (!wide) add('Stages', stages(q, it, x, Math.min(w, 60)));
 		add(
-			`Work so far: ${count(x.ran, 'stage run')}${x.agentSecs ? `, ${dur(x.agentSecs)} of agent work` : ''}, ${usd(total(it, x))}`,
+			`Work so far: ${countLabel(x.ran, 'stage run')}${x.agentSecs ? `, ${formatDuration(x.agentSecs)} of agent work` : ''}, ${formatDollars(itemCost(it, x))}`,
 			history,
 		);
-		if (!wide) add('Facts', facts(q, it, x, Math.min(w, 60)));
+		if (!wide) add('Facts', itemFacts(q, it, x, Math.min(w, 60)));
 	};
 	if (it.state !== 'ask') past();
 	for (const t of x.texts) add(t.name, prose(t.text, w, p));
@@ -428,134 +355,22 @@ function reading(q: Ctx, it: Item, x: Detail | undefined, w: number, wide = fals
 	return out;
 }
 
-// What is going on, in one sentence, and what each choice in Port does.
-export function situation(q: Ctx, it: Item, x: Detail | undefined): { say: string; lines: Row[] } {
-	const { p, d } = q,
-		line = d.lines.find((l) => l.id === it.line),
-		r = x?.runs[x.runs.length - 1];
-	const tip = advice(x?.failed ?? ''),
-		pair = (a: string, b: string): Row =>
-			q.W < 60
-				? [
-						{ t: `${a}: `, c: p.text, w: true },
-						{ t: b, c: p.text2 },
-					]
-				: [
-						{ t: pad(a, 11), c: p.text, w: true },
-						{ t: b, c: p.text2 },
-					];
-	const no = (t: string): Row => [{ t, c: p.muted }];
-	const job = jobOf(q.view ?? NONE, it.id, x);
-	if (x && job && job.state !== 'refused')
-		return {
-			say: job.state === 'sending' ? 'Sending to Port…' : job.say,
-			lines: job.state === 'done' ? [no('Waiting for Port to show it.')] : [],
-		};
-	if (x && !x.error && x.ver !== it.ver)
-		return { say: 'This item just changed in Port', lines: [no('Refresh to read it as it is now.')] };
-	if (it.state === 'ask') {
-		if (!x || x.error) return { say: 'An answer is needed', lines: [] };
-		const t = x.ask?.title ?? '',
-			names = (x.ask?.responders.length ? x.ask.responders : people(it, d.me)).join(', '),
-			can = x.canAnswer !== false,
-			may = no(can ? `Can answer: ${names || 'see Port'}` : `Only ${names || 'the people named in Port'} can answer.`);
-		if (x.ask?.kind === 'question')
-			return {
-				say: t || 'The agent has questions',
-				lines: [
-					...(can
-						? [
-								pair('Answer', `“${it.stageTitle}” starts again with your answers.`),
-								pair('Skip', 'The agent continues with its own assumptions.'),
-							]
-						: []),
-					may,
-				],
-			};
-		return {
-			say: !t
-				? 'An answer is needed'
-				: /[?]$/.test(t)
-					? t
-					: /approved$/i.test(t)
-						? `Approve the ${t.replace(/\s*approved$/i, '').toLowerCase()}?`
-						: t + '?',
-			lines: [...(can && x.ask ? [pair('Approve', x.ask.yes), pair('Reject', x.ask.no)] : []), may],
-		};
-	}
-	if (it.state === 'failed') {
-		const say = `${it.stageTitle ? `“${it.stageTitle}”` : 'This item'} failed${r && r.stage === it.stage && r.n > 1 ? ` on try ${r.n}${x!.tryMax ? ` of ${x!.tryMax}` : ''}` : ''}`;
-		if (!x || x.error) return { say, lines: [] };
-		return {
-			say,
-			lines: [
-				...(tip
-					? [
-							[
-								{
-									t: cut(
-										`Suggested: ${tip.replace(/^[a-z]/, (y) => y.toUpperCase()).replace(/([.!?])\s.*$/, '$1')}`,
-										Math.max(40, q.W < 100 ? (Math.min(q.W, 104) - 6) * 2 - 14 : 140),
-									),
-									c: p.text,
-								},
-							] as Row,
-						]
-					: []),
-				...(locked(x.failed || it.reason)
-					? [[{ t: 'This looks like missing access. A retry may stop here again until that is fixed.', c: p.warn }]]
-					: []),
-				no(
-					offers(d, it, x, q.view ?? NONE).length
-						? 'You can retry this stage here, or take it over in Port.'
-						: x.canUpdate === false
-							? `Your Port role can’t change this item. Ask ${people(it, d.me).join(', ') || 'an admin'}.`
-							: 'In Port you can retry this stage or take it over.',
-				),
-			],
-		};
-	}
-	if (it.state === 'running')
-		return !x || x.error
-			? { say: `“${it.stageTitle}” is running`, lines: it.progress ? [no(it.progress)] : [] }
-			: {
-					say: agent(r)
-						? `An agent is working on “${it.stageTitle}”`
-						: `${r?.by ? who(r.by) : 'A person'} is working on “${it.stageTitle}”`,
-					lines: it.progress ? [no(it.progress)] : [],
-				};
-	if (it.state === 'waiting' && x?.ask)
-		return {
-			say: `Waiting for an answer from ${x.ask.responders.join(', ') || 'someone in Port'}`,
-			lines: [no('Open it in Port to answer.')],
-		};
-	if (it.state === 'waiting')
-		return { say: `Waiting for ${waitsOn(it, d.me)}`, lines: [no(it.progress || 'Port moves it on by itself.')] };
-	if (x?.spent)
-		return {
-			say: 'Waiting: its spend limit is reached',
-			lines: [no('It starts when the limit is raised, or when the month renews for a line limit.')],
-		};
-	const y = whyQueued(line, d.more.items);
-	return { say: y.say, lines: [no(y.why)] };
-}
-
 // The question before something is sent: write a reason, answer, or say yes. It has the whole screen, so nothing else can be pressed by mistake.
-function decision(q: Ctx, w: number, h: number): Row[] {
-	const { p, s, d, det } = q,
-		t = (a: string): Row => [{ t: a, c: p.text, w: true }],
-		say = (a: string, c = p.text2) => lay(a, w).map((r): Row => [{ t: r, c }]);
-	q.most = 0;
+function decision(q: DrawContext, w: number, h: number): Row[] {
+	const { palette: p, nav: s, data: d, details: det } = q,
+		t = (a: string): Row => [{ text: a, colour: p.text, bold: true }],
+		say = (a: string, c = p.softText) => wrapText(a, w).map((r): Row => [{ text: r, colour: c }]);
+	q.mostRows = 0;
 	if (s.mode === 'gone' || !s.hold)
 		return [
 			t('This changed in Port'),
 			...say('It is not the same any more as what you read. Nothing was sent.'),
 			[],
-			button(p, 'return', 'Look again', 'pri'),
+			buttonRow(p, 'return', 'Look again', 'primary'),
 		];
 	const x = det[s.hold.id],
-		to = plan(s.hold, s, d, x),
-		words = WORDS[s.hold.verb],
+		to = confirmationText(s.hold, s, d, x),
+		words = ACTION_NOTE[s.hold.verb],
 		form = x?.ask?.form ?? [],
 		ask = form[s.picks.length];
 	// What is being written keeps its end in view.
@@ -564,21 +379,21 @@ function decision(q: Ctx, w: number, h: number): Row[] {
 			room = Math.max(1, Math.min(8, h - 8)),
 			show = r.slice(-room),
 			last = show.pop() ?? [];
-		return [...show, [...last, { t: '▏', c: p.pri }]].map((y): Row => [{ t: '▎ ', c: p.info }, ...y]);
+		return [...show, [...last, { text: '▏', colour: p.primary }]].map((y): Row => [{ text: '▎ ', colour: p.info }, ...y]);
 	};
 	let body: Row[], act: Row[];
 	if (s.mode === 'note' && words) {
 		body = [
-			...say(`${LABEL[s.hold.verb]}: ${to.name}`, p.text),
-			...say(words.ask, p.muted),
+			...say(`${ACTION_LABEL[s.hold.verb]}: ${to.name}`, p.text),
+			...say(words.question, p.muted),
 			...say('Type it here: a paste goes to the chat.', p.muted),
 			[],
 			...typed(),
 		];
-		act = flow(
+		act = wrapButtons(
 			[
-				button(p, 'return', words.must && !s.note.trim() ? 'Write a reason first' : 'Next', 'pri'),
-				button(p, '←', 'Back', 'sec', 'left'),
+				buttonRow(p, 'return', words.isRequired && !s.note.trim() ? 'Write a reason first' : 'Next', 'primary'),
+				buttonRow(p, '←', 'Back', 'secondary', 'left'),
 			],
 			w,
 		);
@@ -586,66 +401,72 @@ function decision(q: Ctx, w: number, h: number): Row[] {
 		const own = s.own || !ask.options.length;
 		body = [
 			...say(to.name, p.text),
-			[{ t: `Question ${s.picks.length + 1} of ${form.length}`, c: p.muted }],
+			[{ text: `Question ${s.picks.length + 1} of ${form.length}`, colour: p.muted }],
 			[],
 			...say(ask.ask, p.text),
 			[],
 			...(own
 				? typed()
 				: [...ask.options, 'Something else'].flatMap((o, n): Row[] =>
-						link(
-							lay(o, w - 5)
-								.map((r): Row => [{ t: r, c: n === s.cur ? p.pri : p.text2 }])
+						makeClickable(
+							wrapText(o, w - 5)
+								.map((r): Row => [{ text: r, colour: n === s.cur ? p.primary : p.softText }])
 								.map((r, m): Row => [
-									{ t: n === s.cur && !m ? '▌ ' : '  ', c: p.pri },
-									{ t: m ? '   ' : `${n < 9 ? n + 1 : ' '}  `, c: p.muted },
+									{ text: n === s.cur && !m ? '▌ ' : '  ', colour: p.primary },
+									{ text: m ? '   ' : `${n < 9 ? n + 1 : ' '}  `, colour: p.muted },
 									...r,
 								]),
 							`pick:${n}`,
 						),
 					)),
 		];
-		act = flow(
+		act = wrapButtons(
 			[
-				button(p, 'return', own ? (s.note.trim() ? 'Next' : 'Write an answer first') : 'Choose', 'pri'),
-				button(p, '←', 'Back', 'sec', 'left'),
+				buttonRow(p, 'return', own ? (s.note.trim() ? 'Next' : 'Write an answer first') : 'Choose', 'primary'),
+				buttonRow(p, '←', 'Back', 'secondary', 'left'),
 			],
 			w,
 		);
 	} else {
-		body = [t(to.title), ...say(to.name, p.text), [], ...to.says.flatMap((a) => [...say(a), []])];
-		act = flow([button(p, 'y', to.yes, 'pri', 'yes'), button(p, 'n', 'No, go back', 'sec', 'no')], w);
+		body = [t(to.title), ...say(to.name, p.text), [], ...to.paragraphs.flatMap((a) => [...say(a), []])];
+		act = wrapButtons(
+			[buttonRow(p, 'y', to.yesLabel, 'primary', 'yes'), buttonRow(p, 'n', 'No, go back', 'secondary', 'no')],
+			w,
+		);
 	}
 	if (s.mode === 'sure' && d.error) {
-		body.unshift(...say('Port is not answering now. You can confirm when it does.', p.warn), []);
-		act = [button(p, 'n', 'No, go back', 'sec', 'no')];
+		body.unshift(...say('Port is not answering now. You can confirm when it does.', p.warning), []);
+		act = [buttonRow(p, 'n', 'No, go back', 'secondary', 'no')];
 	}
 	// Nothing is confirmed that was not on screen: when it does not fit, yes waits until the end was reached.
 	const fits = Math.max(1, h - act.length - 1),
 		over = body.length > fits,
 		room = over ? Math.max(1, fits - 1) : fits,
-		on = body.findIndex((r) => r[0]?.t === '▌ ');
-	q.most = over ? body.length - room : 0;
+		on = body.findIndex((r) => r[0]?.text === '▌ ');
+	q.mostRows = over ? body.length - room : 0;
 	const from = !over
 		? 0
 		: s.mode === 'sure'
-			? Math.min(s.scroll, q.most)
+			? Math.min(s.scroll, q.mostRows)
 			: on < 0
-				? q.most
-				: Math.max(0, Math.min(q.most, on - Math.floor(room / 2)));
-	if (s.mode === 'sure' && !d.error && from < q.most)
-		act = flow([button(p, '↓', 'Read on first', 'pri', 'down'), button(p, 'n', 'No, go back', 'sec', 'no')], w);
+				? q.mostRows
+				: Math.max(0, Math.min(q.mostRows, on - Math.floor(room / 2)));
+	if (s.mode === 'sure' && !d.error && from < q.mostRows)
+		act = wrapButtons(
+			[buttonRow(p, '↓', 'Read on first', 'primary', 'down'), buttonRow(p, 'n', 'No, go back', 'secondary', 'no')],
+			w,
+		);
 	return [
 		...body.slice(from, from + room),
 		...(over
 			? [
 					[
 						{
-							t:
+							text:
 								s.mode === 'sure'
 									? `↑↓ ${from + 1} to ${Math.min(body.length, from + room)} of ${body.length} lines`
 									: 'Not everything fits. Make the panel larger to read it all.',
-							c: p.warn,
+							colour: p.warning,
 						},
 					],
 				]
@@ -654,31 +475,36 @@ function decision(q: Ctx, w: number, h: number): Row[] {
 		...act,
 	];
 }
-function choices(q: Ctx, it: Item, x: Detail | undefined, w: number): Row[] {
-	const { p } = q;
-	const can = offers(q.d, it, x, q.view ?? NONE);
-	return flow(
+function choices(q: DrawContext, it: Item, x: Detail | undefined, w: number): Row[] {
+	const { palette: p } = q;
+	const can = offers(q.data, it, x, q.view ?? ACTIONS_OFF);
+	return wrapButtons(
 		[
 			...can.map((y, n) =>
-				button(p, KEY[y], y === 'approve' && !q.s.read ? 'Read and approve' : LABEL[y], n ? 'sec' : 'pri'),
+				buttonRow(
+					p,
+					ACTION_KEY[y],
+					y === 'approve' && !q.nav.read ? 'Read and approve' : ACTION_LABEL[y],
+					n ? 'secondary' : 'primary',
+				),
 			),
-			button(p, 'o', can.length ? 'Open in Port' : portLabel(it, x), can.length ? 'sec' : 'pri'),
-			button(p, 'c', 'Ask Claude'),
-			...(x?.pr ? [button(p, 'v', linkName(x.pr).split(', ')[0]!)] : []),
-			...(x?.link ? [button(p, 'l', linkName(x.link.url, x.link.name))] : []),
-			button(p, 'y', 'Copy link'),
+			buttonRow(p, 'o', can.length ? 'Open in Port' : portButtonLabel(it, x), can.length ? 'secondary' : 'primary'),
+			buttonRow(p, 'c', 'Ask Claude'),
+			...(x?.pr ? [buttonRow(p, 'v', linkName(x.pr).split(', ')[0]!)] : []),
+			...(x?.link ? [buttonRow(p, 'l', linkName(x.link.url, x.link.name))] : []),
+			buttonRow(p, 'y', 'Copy link'),
 		],
 		w,
 	);
 }
 
-function item(q: Ctx, it: Item, w0: number, h: number): Row[] {
-	const { p, d, det } = q,
+function item(q: DrawContext, it: Item, w0: number, h: number): Row[] {
+	const { palette: p, data: d, details: det } = q,
 		x = det[it.id],
 		two = w0 >= 100,
 		w = two ? Math.min(w0 - SIDE - 3, 104) : Math.min(w0, 104),
 		line = d.lines.find((l) => l.id === it.line),
-		[g, word, c] = STATE[it.state]!,
+		{ mark: g, label: word, colour: c } = STATE[it.state]!,
 		tight = h < 24;
 	const at = line?.stages.findIndex((q) => q.id === it.stage) ?? -1,
 		n = line?.stages.length ?? 0,
@@ -687,38 +513,43 @@ function item(q: Ctx, it: Item, w0: number, h: number): Row[] {
 	const passed = (id: string) => !!x?.passed.includes(id),
 		name: Row[] = [];
 	for (let t = it.title; t && name.length < 2;) {
-		let c = name.length ? cut(t, w) : chop(t, w);
+		let c = name.length ? shorten(t, w) : startThatFits(t, w);
 		if (!name.length && t.length > w && c.lastIndexOf(' ') > w / 2) c = c.slice(0, c.lastIndexOf(' '));
-		name.push([{ t: c, c: p.text, w: true }]);
+		name.push([{ text: c, colour: p.text, bold: true }]);
 		t = t.slice(c.length).trimStart();
 	}
-	const sit = situation(q, it, x),
+	const sit = itemSituation(q, it, x),
 		full = reading(q, it, x, w, two),
 		act = choices(q, it, x, w),
 		wrapped = sit.lines.flatMap((r): Row[] =>
-			len(r) > w
-				? r.length === 2 && r[0]!.t.length === 11
-					? prose(r[1]!.t, w - 11, p, r[1]!.c)
+			rowWidth(r) > w
+				? r.length === 2 && r[0]!.text.length === 11
+					? prose(r[1]!.text, w - 11, p, r[1]!.colour)
 							.slice(0, tight ? 2 : 4)
-							.map((y, m) => [m ? { t: ' '.repeat(11) } : r[0]!, ...y])
-					: prose(r.map((y) => y.t).join(''), w, p, r[0]!.c ?? p.muted).slice(0, tight ? 2 : 4)
+							.map((y, m) => [m ? { text: ' '.repeat(11) } : r[0]!, ...y])
+					: prose(r.map((y) => y.text).join(''), w, p, r[0]!.colour ?? p.muted).slice(0, tight ? 2 : 4)
 				: [r],
 		);
 	// When there is no room for the text under the buttons, the start of the reason goes above them.
 	const reason =
 		x && !x.error && it.state === 'failed'
 			? prose(x.failed || it.reason, w, p)
-					.filter((r) => len(r))
+					.filter((r) => rowWidth(r))
 					.slice(0, 2)
 			: [];
-	const spent = x && total(it, x) ? `, ${usd(total(it, x))} so far` : '';
+	const spent = x && itemCost(it, x) ? `, ${formatDollars(itemCost(it, x))} so far` : '';
 	const small = reason.length > 0 && h - act.length - wrapped.length - name.length - (tight ? 0 : 1) - 5 < 5;
 	const head: Row[] = [
 		[
-			{ t: `${g} ${word}`, c: p[c], w: true },
-			{ t: ` for ${ago(it.since, q.now)}`, c: p.muted },
+			{ text: `${g} ${word}`, colour: p[c], bold: true },
+			{ text: ` for ${formatAge(it.since, q.now)}`, colour: p.muted },
 			...(it.by
-				? [{ t: `, requested by ${it.by.toLowerCase() === d.me.toLowerCase() ? 'you' : who(it.by)}`, c: p.muted }]
+				? [
+						{
+							text: `, requested by ${it.by.toLowerCase() === d.me.toLowerCase() ? 'you' : nameFromEmail(it.by)}`,
+							colour: p.muted,
+						},
+					]
 				: []),
 		],
 		...name,
@@ -726,24 +557,24 @@ function item(q: Ctx, it: Item, w0: number, h: number): Row[] {
 		...(n
 			? [
 					(line?.stages ?? []).map((y, m) => ({
-						t: (m === at || passed(y.id) ? '━' : '─').repeat(seg - 1) + ' ',
-						c: m === at ? p[c] : passed(y.id) ? p.ok : p.line,
+						text: (m === at || passed(y.id) ? '━' : '─').repeat(seg - 1) + ' ',
+						colour: m === at ? p[c] : passed(y.id) ? p.success : p.border,
 					})),
 				]
 			: []),
 		[
-			{ t: `${lineName(d, it)}: `, c: p.muted },
-			{ t: it.stageTitle || 'not started', c: p.text2 },
+			{ text: `${lineName(d, it)}: `, colour: p.muted },
+			{ text: it.stageTitle || 'not started', colour: p.softText },
 			{
-				t:
+				text:
 					at < 0
 						? ''
 						: `, stage ${at + 1} of ${n}${next && (two || !spent) ? `, then ${next.title}` : ''}${two ? '' : spent}`,
-				c: p.muted,
+				colour: p.muted,
 			},
 		],
 		[],
-		...lay(sit.say, w).map((t): Row => [{ t, c: p.text, w: true }]),
+		...wrapText(sit.headline, w).map((t): Row => [{ text: t, colour: p.text, bold: true }]),
 		...(small ? [...wrapped.slice(0, 2), ...reason] : wrapped),
 		[],
 	];
@@ -759,44 +590,44 @@ function item(q: Ctx, it: Item, w0: number, h: number): Row[] {
 		...full.slice(0, room - 2),
 		[],
 		[
-			{ t: 'enter', c: p.text, k: 'return' },
-			{ t: ` to read all, ${count(rest, 'more line')}`, c: p.muted, k: 'return' },
+			{ text: 'enter', colour: p.text, key: 'return' },
+			{ text: ` to read all, ${countLabel(rest, 'more line')}`, colour: p.muted, key: 'return' },
 		],
 	]);
 }
 
-function reader(q: Ctx, it: Item, w0: number, h: number): Row[] {
-	const { p, s, det } = q,
+function reader(q: DrawContext, it: Item, w0: number, h: number): Row[] {
+	const { palette: p, nav: s, details: det } = q,
 		two = w0 >= 100,
 		w = two ? Math.min(w0 - SIDE - 3, 104) : Math.min(w0, 104),
 		x = det[it.id],
 		rows = reading(q, it, x, w, two),
 		act = choices(q, it, x, w),
-		sit = situation(q, it, x),
+		sit = itemSituation(q, it, x),
 		room = Math.max(1, h - 4 - act.length);
-	q.most = Math.max(0, rows.length - room);
-	const from = Math.min(s.scroll, q.most),
-		pct = q.most ? `${Math.min(rows.length, from + room)} of ${rows.length} lines` : '';
+	q.mostRows = Math.max(0, rows.length - room);
+	const from = Math.min(s.scroll, q.mostRows),
+		pct = q.mostRows ? `${Math.min(rows.length, from + room)} of ${rows.length} lines` : '';
 	const main = [
-		ends(
+		spreadRow(
 			[
-				{ t: '← ', c: p.text, k: 'left' },
-				{ t: cut(it.title, w - 24), c: p.text, w: true, k: 'left' },
+				{ text: '← ', colour: p.text, key: 'left' },
+				{ text: shorten(it.title, w - 24), colour: p.text, bold: true, key: 'left' },
 			],
-			[{ t: pct, c: p.muted }],
+			[{ text: pct, colour: p.muted }],
 			w,
 		),
 		[],
-		...box(rows.slice(from, from + room), w, room, p.bg),
-		[{ t: '─'.repeat(w), c: p.line }],
-		[{ t: sit.say, c: p.text, w: true }],
+		...fitRows(rows.slice(from, from + room), w, room, p.background),
+		[{ text: '─'.repeat(w), colour: p.border }],
+		[{ text: sit.headline, colour: p.text, bold: true }],
 		...act,
 	];
 	return two ? beside(main, side(q, it, x, SIDE, h), w, p) : main;
 }
 
-function list(q: Ctx, w: number, h: number, bg: string): Row[] {
-	const { p, d, v, wide, s } = q,
+function list(q: DrawContext, w: number, h: number, bg: string): Row[] {
+	const { palette: p, data: d, place: v, isWide: wide, nav: s } = q,
 		rows: Row[] = [],
 		name = (i: Item) => lineName(d, i);
 	let on = 0;
@@ -804,40 +635,44 @@ function list(q: Ctx, w: number, h: number, bg: string): Row[] {
 	for (const g of v.groups) {
 		if (rows.length) rows.push([]);
 		rows.push([
-			{ t: `  ${g.title}`, c: p.text, w: true },
-			{ t: ` ${g.items.length}`, c: p.muted },
+			{ text: `  ${g.title}`, colour: p.text, bold: true },
+			{ text: ` ${g.items.length}`, colour: p.muted },
 		]);
 		for (const i of g.items) {
 			const me = i === v.it,
 				b = me ? p.hover : bg,
-				[glyph, , c] = STATE[i.state]!;
+				{ mark: glyph, colour: c } = STATE[i.state]!;
 			if (airy && i !== g.items[0]) rows.push([]);
 			if (me) on = rows.length;
-			const team = g.title.startsWith('Your team') ? `, ${people(i, d.me)[0]}` : '';
+			const team = g.title.startsWith('Your team') ? `, ${waitingOnNames(i, d.me)[0]}` : '';
 			rows.push(
-				...link(
+				...makeClickable(
 					[
-						ends(
+						spreadRow(
 							[
-								{ t: me ? '▌' : ' ', c: p.pri, b },
-								{ t: `${glyph} `, c: p[c], b },
-								{ t: cut(i.title, w - 10), c: me ? p.pri : p.text, w: me, b },
+								{ text: me ? '▌' : ' ', colour: p.primary, background: b },
+								{ text: `${glyph} `, colour: p[c], background: b },
+								{ text: shorten(i.title, w - 10), colour: me ? p.primary : p.text, bold: me, background: b },
 							],
-							[{ t: ago(i.since, q.now) + ' ', c: p.muted, b }],
+							[{ text: formatAge(i.since, q.now) + ' ', colour: p.muted, background: b }],
 							w,
-						).map((y) => ({ ...y, b })),
+						).map((y) => ({ ...y, background: b })),
 					],
 					`sel:${i.id}`,
 				),
 			);
 			if (wide)
 				rows.push(
-					...link(
+					...makeClickable(
 						[
-							fit(
+							fitRow(
 								[
-									{ t: me ? '▌' : ' ', c: p.pri, b },
-									{ t: `  ${cut(`${i.stageTitle || 'Not started'}, ${name(i)}${team}`, w - 5)}`, c: p.muted, b },
+									{ text: me ? '▌' : ' ', colour: p.primary, background: b },
+									{
+										text: `  ${shorten(`${i.stageTitle || 'Not started'}, ${name(i)}${team}`, w - 5)}`,
+										colour: p.muted,
+										background: b,
+									},
 								],
 								w,
 								b,
@@ -850,32 +685,34 @@ function list(q: Ctx, w: number, h: number, bg: string): Row[] {
 	}
 	const from = Math.max(0, Math.min(rows.length - h, on - Math.floor(h / 2))),
 		out = rows.slice(from, from + h);
-	const firsts = (r: Row[]) => new Set(r.map((y) => y[0]?.k).filter(Boolean));
+	const firsts = (r: Row[]) => new Set(r.map((y) => y[0]?.key).filter(Boolean));
 	if (from > 0 && on !== from)
-		out[0] = [{ t: `  ↑ ${firsts(rows).size - firsts(rows.slice(from + 1)).size} more`, c: p.muted }];
+		out[0] = [{ text: `  ↑ ${firsts(rows).size - firsts(rows.slice(from + 1)).size} more`, colour: p.muted }];
 	if (from + h < rows.length)
-		out[out.length - 1] = [{ t: `  ↓ ${firsts(rows).size - firsts(rows.slice(0, from + h - 1)).size} more`, c: p.muted }];
+		out[out.length - 1] = [
+			{ text: `  ↓ ${firsts(rows).size - firsts(rows.slice(0, from + h - 1)).size} more`, colour: p.muted },
+		];
 	return out;
 }
 
-function empty(q: Ctx, w: number): Row[] {
-	const { p, d, s } = q,
-		title = (t: string): Row => [{ t, c: p.text, w: true }],
+function empty(q: DrawContext, w: number): Row[] {
+	const { palette: p, data: d, nav: s } = q,
+		title = (t: string): Row => [{ text: t, colour: p.text, bold: true }],
 		say = (t: string) => prose(t, Math.min(w, 80), p, p.muted);
-	const at = findLine(d.lines, s.q)[0];
+	const at = findLines(d.lines, s.q)[0];
 	if (s.tab === 1 && at)
 		return [
 			title(d.missing.includes('items') ? at.title : `${at.title} has no open work`),
 			...say('It is one of your factory lines.'),
 			[],
-			button(p, 'return', 'Open the line', 'pri'),
+			buttonRow(p, 'return', 'Open the line', 'primary'),
 		];
 	if (s.tab === 1 && !s.q && !s.old && !s.only && !d.missing.includes('items'))
 		return [
 			title('Nothing is open in the factory'),
 			...say('New work shows up here as soon as someone files it in Port.'),
 			[],
-			...flow([button(p, '3', 'See the lines', 'pri'), button(p, '1', 'For you')], w),
+			...wrapButtons([buttonRow(p, '3', 'See the lines', 'primary'), buttonRow(p, '1', 'For you')], w),
 		];
 	if (s.tab === 1 && !d.missing.includes('items'))
 		return [
@@ -890,82 +727,93 @@ function empty(q: Ctx, w: number): Row[] {
 						: 'Everything on this stage has moved on.',
 			),
 			[],
-			button(p, '←', s.q ? 'Clear the search' : s.old ? 'Show all work' : 'Back to Lines', 'sec', 'left'),
+			buttonRow(p, '←', s.q ? 'Clear the search' : s.old ? 'Show all work' : 'Back to Lines', 'secondary', 'left'),
 		];
 	if (d.missing.includes('items'))
 		return [
 			title('You can’t see work items here'),
 			...say('Your Port role does not let you read them. A Port admin can allow it.'),
 			[],
-			...flow([button(p, 'm', 'Copy a message for your admin', 'pri'), button(p, '3', 'See the lines')], w),
+			...wrapButtons([buttonRow(p, 'm', 'Copy a message for your admin', 'primary'), buttonRow(p, '3', 'See the lines')], w),
 		];
 	if (!d.items.length)
 		return [
 			title('No open work in the factory'),
 			...say('New work shows up here when someone adds it in Port.'),
 			[],
-			button(p, '3', 'See the lines', 'pri'),
+			buttonRow(p, '3', 'See the lines', 'primary'),
 		];
-	const ask = inAll(d, 'ask');
+	const ask = openCountInState(d, 'ask');
 	return [
-		title(allRead(d) ? 'You’re all clear' : 'Nothing found for you'),
+		title(isEverythingRead(d) ? 'You’re all clear' : 'Nothing found for you'),
 		...say(
-			`${allRead(d) ? 'Nothing in the factory needs you.' : UNSURE} ${openWork(d)} ${openWork(d) === '1' ? 'item is' : 'items are'} open, and ${ask} ${ask === '1' ? 'waits' : 'wait'} for someone else’s answer.`,
+			`${isEverythingRead(d) ? 'Nothing in the factory needs you.' : MAYBE_MORE_FOR_YOU} ${openItemCount(d)} ${openItemCount(d) === '1' ? 'item is' : 'items are'} open, and ${ask} ${ask === '1' ? 'waits' : 'wait'} for someone else’s answer.`,
 		),
 		[],
-		...flow([button(p, '2', 'See all work', 'pri'), button(p, '3', 'See the lines')], w),
+		...wrapButtons([buttonRow(p, '2', 'See all work', 'primary'), buttonRow(p, '3', 'See the lines')], w),
 	];
 }
 
-const tally = (p: Pal, items: Item[], gap = '  ', lane?: Lane): Row =>
-	STATES.flatMap((s) => {
-		const n = lane ? countOf(lane, s) : items.filter((i) => i.state === s).length;
-		return n ? [{ t: `${STATE[s]![0]}${n}${gap}`, c: p[STATE[s]![2]] }] : [];
+const tally = (p: Palette, items: Item[], gap = '  ', lane?: Lane): Row =>
+	STATE_ORDER.flatMap((s) => {
+		const n = lane ? countInState(lane, s) : items.filter((i) => i.state === s).length;
+		return n ? [{ text: `${STATE[s]!.mark}${n}${gap}`, colour: p[STATE[s]!.colour] }] : [];
 	});
 // A line is a track; the work stands at the stage where it is now. Each tile keeps its mark, so colour is never the only sign.
-function track(q: Ctx, l: Lane, w: number, on: boolean): Row {
-	const { p, v } = q,
-		sw = Math.max(2, Math.floor(w / Math.max(1, l.at.length)));
-	return l.at.flatMap((a): Row => {
-		if (!a.items.length) return [{ t: '─'.repeat(sw), c: p.line }];
-		const by = STATES.map((s) => [s, a.items.filter((i) => i.state === s)] as const).filter((y) => y[1].length),
+function track(q: DrawContext, l: Lane, w: number, on: boolean): Row {
+	const { palette: p, place: v } = q,
+		sw = Math.max(2, Math.floor(w / Math.max(1, l.stages.length)));
+	return l.stages.flatMap((a): Row => {
+		if (!a.items.length) return [{ text: '─'.repeat(sw), colour: p.border }];
+		const by = STATE_ORDER.map((s) => [s, a.items.filter((i) => i.state === s)] as const).filter((y) => y[1].length),
 			me = on && a.id === v.stage?.id,
 			k = `at:${l.line.id}:${a.id}`,
 			room = sw - 1 - (me ? 2 : 0);
 		const face = (age: boolean) =>
 				by.map(
 					([s, i]) =>
-						` ${STATE[s]![0]}${i.length}${age && (s === 'ask' || s === 'failed') ? ' ' + ago(i[0]!.since, q.now) : ''} `,
+						` ${STATE[s]!.mark}${i.length}${age && (s === 'ask' || s === 'failed') ? ' ' + formatAge(i[0]!.since, q.now) : ''} `,
 				),
 			fits = (f: string[]) => f.join('').length <= room;
 		const long = [face(true), face(false)].find(fits),
-			tile = (t: string, s: string): Span => ({ t, b: p[STATE[s]![2]], c: p.ink, w: true, k });
+			tile = (t: string, s: string): Span => ({
+				text: t,
+				background: p[STATE[s]!.colour],
+				colour: p.onStatus,
+				bold: true,
+				key: k,
+			});
 		const tiles: Row = long
 			? long.map((t, n) => tile(t, by[n]![0]))
-			: [{ ...tile(chop(`${STATE[by[0]![0]]![0]}${by[0]![1].length}${by.length > 1 ? '+' : ''}`, sw), by[0]![0]), u: me }];
-		const edge = (t: string): Row => (me && long ? [{ t, c: p.pri }] : []),
+			: [
+					{
+						...tile(startThatFits(`${STATE[by[0]![0]]!.mark}${by[0]![1].length}${by.length > 1 ? '+' : ''}`, sw), by[0]![0]),
+						underline: me,
+					},
+				];
+		const edge = (t: string): Row => (me && long ? [{ text: t, colour: p.primary }] : []),
 			r = [...edge('▐'), ...tiles, ...edge('▌')];
-		return [...r, { t: '─'.repeat(Math.max(0, sw - len(r))), c: p.line }];
+		return [...r, { text: '─'.repeat(Math.max(0, sw - rowWidth(r))), colour: p.border }];
 	});
 }
-function linesTab(q: Ctx, w: number, h: number): Row[] {
-	const { p, v, wide, d, s } = q,
+function linesTab(q: DrawContext, w: number, h: number): Row[] {
+	const { palette: p, place: v, isWide: wide, data: d, nav: s } = q,
 		lane = v.lane;
 	if (!lane)
 		return (
 			d.missing.includes('lines')
 				? [
-						[{ t: 'You can’t see factory lines here', c: p.text, w: true }],
+						[{ text: 'You can’t see factory lines here', colour: p.text, bold: true }],
 						...prose('Your Port role does not let you read them. A Port admin can allow it.', w - 2, p, p.muted),
 						[],
-						button(p, 'm', 'Copy a message for your admin', 'pri'),
+						buttonRow(p, 'm', 'Copy a message for your admin', 'primary'),
 					]
 				: [
-						[{ t: 'No factory lines yet', c: p.text, w: true }],
+						[{ text: 'No factory lines yet', colour: p.text, bold: true }],
 						...prose('Create your first line in Port and it shows up here.', w - 2, p, p.muted),
 					]
-		).map((r): Row => [{ t: ' ' }, ...r]);
-	const live = v.lanes.filter((l) => isLive(l, d)),
+		).map((r): Row => [{ text: ' ' }, ...r]);
+	const live = v.lanes.filter((l) => isLiveLane(l, d)),
 		idle = v.lanes.filter((l) => !live.includes(l)),
 		l = lane.line,
 		st = v.stage,
@@ -975,73 +823,77 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 		costW = w >= 110 ? 11 : 0,
 		capW = w >= 116 ? 12 : 0,
 		nameW = wide ? Math.max(24, Math.min(34, Math.floor(w * 0.22))) : w - 24,
-		sort = SORTS[s.sort % SORTS.length]!.name,
+		sort = LANE_SORTS[s.sort % LANE_SORTS.length]!.name,
 		by = `Sort: ${sort}`,
 		tw = w - nameW - slotW - costW - capW - 1;
 	const full = (l: Lane) => l.line.max > 0 && l.line.held >= l.line.max,
 		slots = (l: Lane): Span =>
 			l.line.status === 'paused'
-				? { t: '‖ paused', c: p.warn }
-				: { t: heldOf(d, l.line), c: full(l) && l.items.some((i) => i.state === 'queued') ? p.warn : p.muted };
+				? { text: '‖ paused', colour: p.warning }
+				: { text: slotsHeld(d, l.line), colour: full(l) && l.items.some((i) => i.state === 'queued') ? p.warning : p.muted };
 	const row = (l: Lane): Row[] => {
 		const on = l === lane,
-			b = on ? p.hover : p.bg,
+			b = on ? p.hover : p.background,
 			k = `at:${l.line.id}`,
 			name: Row = [
-				{ t: on ? '▌ ' : '  ', c: p.pri, k },
-				{ t: pad(l.line.title, nameW - 3) + ' ', c: on ? p.pri : p.text, w: on, k },
+				{ text: on ? '▌ ' : '  ', colour: p.primary, key: k },
+				{ text: padToWidth(l.line.title, nameW - 3) + ' ', colour: on ? p.primary : p.text, bold: on, key: k },
 			],
-			cost = l.line.done ? usd(avg(l.line)) : '-',
-			wait = oldest(l) ? ago(oldest(l), q.now) : '-',
-			now: Span = l.line.status === 'paused' ? slots(l) : { ...slots(l), t: heldOf(d, l.line).replace(' of ', '/') };
+			cost = l.line.done ? formatDollars(averageCost(l.line)) : '-',
+			wait = waitingSince(l) ? formatAge(waitingSince(l), q.now) : '-',
+			now: Span = l.line.status === 'paused' ? slots(l) : { ...slots(l), text: slotsHeld(d, l.line).replace(' of ', '/') };
 		if (!wide) {
 			// beside the chat: slots, and the wait or the cost, whichever the list is sorted by
-			const last: Span = { t: (sort === 'average cost' ? cost : wait).padStart(8), c: p.muted },
+			const last: Span = { text: (sort === 'average cost' ? cost : wait).padStart(8), colour: p.muted },
 				cols: Row =
 					w < 58
-						? [sort === 'most urgent' || sort === 'fullest' ? { ...now, t: now.t.padStart(9) } : last]
-						: [{ ...now, t: now.t.padStart(9) }, last],
+						? [sort === 'most urgent' || sort === 'fullest' ? { ...now, text: now.text.padStart(9) } : last]
+						: [{ ...now, text: now.text.padStart(9) }, last],
 				marks = tally(p, l.items, ' ', l);
 			return [
-				fit(
-					ends([name[0]!, { ...name[1]!, t: cut(l.line.title, w - 3 - len(marks) - len(cols)) }], [...marks, ...cols], w),
+				fitRow(
+					spreadRow(
+						[name[0]!, { ...name[1]!, text: shorten(l.line.title, w - 3 - rowWidth(marks) - rowWidth(cols)) }],
+						[...marks, ...cols],
+						w,
+					),
 					w,
 					b,
 				),
 			];
 		}
 		const out = [
-			fit(
+			fitRow(
 				[
 					...name,
-					...fit(track(q, l, tw, on), tw + 1, b),
-					{ ...slots(l), t: pad(slots(l).t, slotW) },
-					...(costW ? [{ t: pad(cost, costW), c: p.muted }] : []),
-					...(capW ? [{ t: l.line.cap ? usd(l.line.cap) : 'none', c: p.muted }] : []),
+					...fitRow(track(q, l, tw, on), tw + 1, b),
+					{ ...slots(l), text: padToWidth(slots(l).text, slotW) },
+					...(costW ? [{ text: padToWidth(cost, costW), colour: p.muted }] : []),
+					...(capW ? [{ text: l.line.cap ? formatDollars(l.line.cap) : 'none', colour: p.muted }] : []),
 				],
 				w,
 				b,
 			),
 		];
-		if (!on || !l.at.length) return out;
-		const sw = Math.max(2, Math.floor(tw / l.at.length)),
-			n = l.at.indexOf(st!); // the selected line names its stages
+		if (!on || !l.stages.length) return out;
+		const sw = Math.max(2, Math.floor(tw / l.stages.length)),
+			n = l.stages.indexOf(st!); // the selected line names its stages
 		out.push(
-			fit(
+			fitRow(
 				[
-					{ t: ' '.repeat(nameW) },
+					{ text: ' '.repeat(nameW) },
 					...(sw >= 11
-						? l.at.map((a): Span => ({
-								t: pad(' ' + a.title, sw - 1) + ' ',
-								c: a === st ? p.pri : p.muted,
-								w: a === st,
-								k: a.items.length ? `${k}:${a.id}` : undefined,
+						? l.stages.map((a): Span => ({
+								text: padToWidth(' ' + a.title, sw - 1) + ' ',
+								colour: a === st ? p.primary : p.muted,
+								bold: a === st,
+								key: a.items.length ? `${k}:${a.id}` : undefined,
 							}))
 						: st
 							? [
-									{ t: ' '.repeat(Math.max(0, Math.min(n * sw, tw - st.title.length - 2))) },
-									{ t: '↑ ', c: p.muted },
-									{ t: st.title, c: p.pri, w: true },
+									{ text: ' '.repeat(Math.max(0, Math.min(n * sw, tw - st.title.length - 2))) },
+									{ text: '↑ ', colour: p.muted },
+									{ text: st.title, colour: p.primary, bold: true },
 								]
 							: []),
 				],
@@ -1052,15 +904,22 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 		return out;
 	};
 	// The buttons are placed first and never leave the screen; the list and the details share what is left.
-	const pause = lineOffers(d, l, q.view ?? NONE)[0],
-		act: Row[] = flow(
+	const pause = lineOffers(d, l, q.view ?? ACTIONS_OFF)[0],
+		act: Row[] = wrapButtons(
 			[
 				...(st
-					? [button(p, 'return', st.items.length === 1 ? 'See this item' : `See these ${st.items.length} items`, 'pri')]
+					? [
+							buttonRow(
+								p,
+								'return',
+								st.items.length === 1 ? 'See this item' : `See these ${st.items.length} items`,
+								'primary',
+							),
+						]
 					: []),
-				button(p, 'o', 'Open line in Port', st ? 'sec' : 'pri'),
-				...(pause ? [button(p, 'p', LABEL[pause])] : []),
-				button(p, 'y', 'Copy link'),
+				buttonRow(p, 'o', 'Open line in Port', st ? 'secondary' : 'primary'),
+				...(pause ? [buttonRow(p, 'p', ACTION_LABEL[pause])] : []),
+				buttonRow(p, 'y', 'Copy link'),
 			],
 			cw,
 		);
@@ -1068,38 +927,38 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 		why = queued ? whyQueued(l, d.more.items) : null;
 	const inn: Row[] = [
 		[
-			{ t: l.title, c: p.text, w: true },
-			{ t: st ? `, ${st.title}` : '', c: p.text, w: true },
+			{ text: l.title, colour: p.text, bold: true },
+			{ text: st ? `, ${st.title}` : '', colour: p.text, bold: true },
 		],
 	];
 	if (paused)
-		inn.push(...prose(`‖ Paused. ${l.why || 'Nothing new starts until it is resumed.'}`, cw, p, p.warn).slice(0, 2));
+		inn.push(...prose(`‖ Paused. ${l.why || 'Nothing new starts until it is resumed.'}`, cw, p, p.warning).slice(0, 2));
 	else if (why)
 		inn.push(
 			...prose(
-				`${queued} queued. ${d.more.items || (l.max && l.held >= l.max) ? why.why : `${l.max - l.held} slots are free, so they should start soon. If not, open one in Port.`}`,
+				`${queued} queued. ${d.more.items || (l.max && l.held >= l.max) ? why.reason : `${l.max - l.held} slots are free, so they should start soon. If not, open one in Port.`}`,
 				cw,
 				p,
-				p.warn,
+				p.warning,
 			).slice(0, 3),
 		);
 	inn.push(
 		...[
 			{
-				t: `${heldOf(d, l)} slots${d.missing.includes('items') ? '' : ' held'}. ${l.done ? `${l.done}${d.more.done ? ' or more' : ''} finished, ${usd(l.doneCost / l.done)} average per item` : d.missing.includes('items') ? 'You can’t see its work items' : 'Nothing finished yet'}. ${l.cap ? `${usd(l.cap)} monthly limit` : 'No monthly limit'}.${awayOf(l) ? ` ${count(awayOf(l), 'more item')} on this line only in Port.` : ''}`,
-				c: p.muted,
+				text: `${slotsHeld(d, l)} slots${d.missing.includes('items') ? '' : ' held'}. ${l.done ? `${l.done}${d.more.done ? ' or more' : ''} finished, ${formatDollars(l.doneCost / l.done)} average per item` : d.missing.includes('items') ? 'You can’t see its work items' : 'Nothing finished yet'}. ${l.cap ? `${formatDollars(l.cap)} monthly limit` : 'No monthly limit'}.${notShownCount(l) ? ` ${countLabel(notShownCount(l), 'more item')} on this line only in Port.` : ''}`,
+				colour: p.muted,
 			},
 		]
-			.flatMap((x) => prose(x.t, cw, p, p.muted))
+			.flatMap((x) => prose(x.text, cw, p, p.muted))
 			.slice(0, 2),
 	);
 	const stages: Row[] = wide
 		? []
-		: lane.at
+		: lane.stages
 				.filter((a) => a.items.length)
 				.map((a) => [
-					{ t: a === st ? '▌' : ' ', c: p.pri, k: `at:${l.id}:${a.id}` },
-					{ t: pad(a.title, cw - 20), c: p.text, w: a === st, k: `at:${l.id}:${a.id}` },
+					{ text: a === st ? '▌' : ' ', colour: p.primary, key: `at:${l.id}:${a.id}` },
+					{ text: padToWidth(a.title, cw - 20), colour: p.text, bold: a === st, key: `at:${l.id}:${a.id}` },
 					...tally(p, a.items),
 				]);
 	const rest = h - act.length - inn.length - 3,
@@ -1126,21 +985,26 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 	const rows: Row[] = wide
 		? [
 				[
-					{ t: pad(`  ${by}`, nameW), c: p.muted, k: 's' },
-					{ t: pad('Where the work is', tw + 1), c: p.muted },
-					{ t: pad('Slots held', slotW), c: p.muted },
-					...(costW ? [{ t: pad('Avg cost', costW), c: p.muted }] : []),
-					...(capW ? [{ t: 'Month limit', c: p.muted }] : []),
+					{ text: padToWidth(`  ${by}`, nameW), colour: p.muted, key: 's' },
+					{ text: padToWidth('Where the work is', tw + 1), colour: p.muted },
+					{ text: padToWidth('Slots held', slotW), colour: p.muted },
+					...(costW ? [{ text: padToWidth('Avg cost', costW), colour: p.muted }] : []),
+					...(capW ? [{ text: 'Month limit', colour: p.muted }] : []),
 				],
 			]
 		: [
-				ends(
-					[{ t: `  ${by}`, c: p.muted, k: 's' }],
+				spreadRow(
+					[{ text: `  ${by}`, colour: p.muted, key: 's' }],
 					w < 58
-						? [{ t: sort === 'average cost' ? 'Avg cost' : sort === 'longest wait' ? 'Waited' : 'Slots', c: p.muted }]
+						? [
+								{
+									text: sort === 'average cost' ? 'Avg cost' : sort === 'longest wait' ? 'Waited' : 'Slots',
+									colour: p.muted,
+								},
+							]
 						: [
-								{ t: 'Slots'.padStart(9), c: p.muted },
-								{ t: (sort === 'average cost' ? 'Avg cost' : 'Waited').padStart(9), c: p.muted },
+								{ text: 'Slots'.padStart(9), colour: p.muted },
+								{ text: (sort === 'average cost' ? 'Avg cost' : 'Waited').padStart(9), colour: p.muted },
 							],
 					w,
 				),
@@ -1150,15 +1014,15 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 		rows.push(...b);
 	});
 	if (hi - lo < blocks.length)
-		rows.push([{ t: `  ${count(blocks.length - (hi - lo), 'more line')}, ↑↓ to reach them`, c: p.muted }]);
+		rows.push([{ text: `  ${countLabel(blocks.length - (hi - lo), 'more line')}, ↑↓ to reach them`, colour: p.muted }]);
 	const spare = () =>
 		h - act.length - inn.length - 1 - rows.length - stageRows - (st ? Math.min(4, st.items.length + 1) : 0);
 	if (idle.length && spare() > 4)
 		rows.push(
 			[],
 			...prose(
-				cut(
-					`${count(idle.length, 'line')} with no open work: ${idle.map((l) => l.line.title).join(', ')}`,
+				shorten(
+					`${countLabel(idle.length, 'line')} with no open work: ${idle.map((l) => l.line.title).join(', ')}`,
 					(w - 4) * 2 - 24,
 				),
 				w - 4,
@@ -1166,16 +1030,16 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 				p.muted,
 			)
 				.slice(0, 2)
-				.map((r) => [{ t: '  ' }, ...r]),
+				.map((r) => [{ text: '  ' }, ...r]),
 		);
 	if (spare() > (wide ? 3 : 5) && w >= 66)
 		rows.push(
 			[],
 			[
-				{ t: '  ' },
-				...STATES.flatMap((x): Row => [
-					{ t: `${STATE[x]![0]} `, c: p[STATE[x]![2]] },
-					{ t: `${STATE[x]![1]}${wide ? '   ' : '  '}`, c: p.muted },
+				{ text: '  ' },
+				...STATE_ORDER.flatMap((x): Row => [
+					{ text: `${STATE[x]!.mark} `, colour: p[STATE[x]!.colour] },
+					{ text: `${STATE[x]!.label}${wide ? '   ' : '  '}`, colour: p.muted },
 				]),
 			],
 		);
@@ -1186,17 +1050,17 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 		const show = st.items.slice(0, st.items.length > left ? left - 1 : left);
 		inn.push(
 			...show.flatMap((i) =>
-				link(
+				makeClickable(
 					[
 						[
-							{ t: `${STATE[i.state]![0]} `, c: p[STATE[i.state]![2]] },
-							{ t: pad(i.title, Math.max(12, Math.min(90, cw - (wide ? 44 : 8)))), c: p.text2 },
-							{ t: ` ${ago(i.since, q.now).padStart(4)}`, c: p.muted },
+							{ text: `${STATE[i.state]!.mark} `, colour: p[STATE[i.state]!.colour] },
+							{ text: padToWidth(i.title, Math.max(12, Math.min(90, cw - (wide ? 44 : 8)))), colour: p.softText },
+							{ text: ` ${formatAge(i.since, q.now).padStart(4)}`, colour: p.muted },
 							{
-								t: wide
-									? `  ${i.state === 'running' ? 'running' : i.state === 'failed' ? `${people(i, d.me)[0] ?? 'an admin'} can fix it` : 'waiting for ' + waitsOn(i, d.me)}`
+								text: wide
+									? `  ${i.state === 'running' ? 'running' : i.state === 'failed' ? `${waitingOnNames(i, d.me)[0] ?? 'an admin'} can fix it` : 'waiting for ' + waitingOnText(i, d.me)}`
 									: '',
-								c: p.muted,
+								colour: p.muted,
 							},
 						],
 					],
@@ -1205,23 +1069,23 @@ function linesTab(q: Ctx, w: number, h: number): Row[] {
 			),
 		);
 		if (show.length && show.length < st.items.length)
-			inn.push([{ t: `  and ${st.items.length - show.length} more`, c: p.muted }]);
+			inn.push([{ text: `  and ${st.items.length - show.length} more`, colour: p.muted }]);
 	}
-	const pre = [...rows, ...inn.map((r): Row => [{ t: '  ' }, ...r])].slice(0, Math.max(0, h - act.length - 1));
-	return [...pre, [], ...act.map((r): Row => [{ t: '  ' }, ...r])].slice(-h);
+	const pre = [...rows, ...inn.map((r): Row => [{ text: '  ' }, ...r])].slice(0, Math.max(0, h - act.length - 1));
+	return [...pre, [], ...act.map((r): Row => [{ text: '  ' }, ...r])].slice(-h);
 }
 
-function help(q: Ctx, w: number, h: number): Row[] {
-	const { p, s } = q,
-		title = (t: string): Row => [{ t, c: p.text, w: true }],
+function help(q: DrawContext, w: number, h: number): Row[] {
+	const { palette: p, nav: s } = q,
+		title = (t: string): Row => [{ text: t, colour: p.text, bold: true }],
 		n = w < 60 ? 15 : 20;
 	const l = (k: string, t: string, c = p.text): Row[] =>
-		prose(t, w - n, p).map((r, m) => [{ t: pad(m ? '' : k, n), c }, ...r]);
+		prose(t, w - n, p).map((r, m) => [{ text: padToWidth(m ? '' : k, n), colour: c }, ...r]);
 	const all: Row[] = [
 		title('What the marks mean'),
-		...STATES.flatMap((y) =>
+		...STATE_ORDER.flatMap((y) =>
 			l(
-				w < 60 ? STATE[y]![0] + ' ' + (y === 'ask' ? 'Answer' : STATE[y]![1]) : `${STATE[y]![0]} ${STATE[y]![1]}`,
+				w < 60 ? STATE[y]!.mark + ' ' + (y === 'ask' ? 'Answer' : STATE[y]!.label) : `${STATE[y]!.mark} ${STATE[y]!.label}`,
 				{
 					ask: 'a named person or team has to decide',
 					failed: 'the stage stopped and will not restart by itself',
@@ -1229,7 +1093,7 @@ function help(q: Ctx, w: number, h: number): Row[] {
 					waiting: 'for a review, a check or a merge',
 					queued: 'for a free slot: a line works on a limited number of items',
 				}[y]!,
-				p[STATE[y]![2]],
+				p[STATE[y]!.colour],
 			),
 		),
 		[],
@@ -1277,12 +1141,12 @@ function help(q: Ctx, w: number, h: number): Row[] {
 				]),
 		...prose('You can also click anything.', w, p, p.muted),
 	];
-	q.most = Math.max(0, all.length - h + 2);
-	const from = Math.min(s.scroll, q.most);
+	q.mostRows = Math.max(0, all.length - h + 2);
+	const from = Math.min(s.scroll, q.mostRows);
 	return [
-		...box(all.slice(from, from + h - 2), w, Math.min(all.length, h - 2), p.bg),
+		...fitRows(all.slice(from, from + h - 2), w, Math.min(all.length, h - 2), p.background),
 		[],
-		[{ t: q.most ? '↑↓ scroll, any other key closes' : 'Any key closes', c: p.muted }],
+		[{ text: q.mostRows ? '↑↓ scroll, any other key closes' : 'Any key closes', colour: p.muted }],
 	];
 }
 
@@ -1299,14 +1163,26 @@ export default function Screen(props: Props, surface: any) {
 		H: number = surface.rows || 40;
 	let s: Nav = surface.state?.who === d.key ? surface.state : props.nav; // what the last person was typing is not for the next one
 	const clock = typeof Date !== 'undefined' && Date.now ? Date.now() : d.at;
-	const make = (s: Nav): { rows: Row[]; q: Ctx } => {
-		const q: Ctx = { p, d, det, s, v: place(s, d), W, H, view, wide: W >= 100, most: 0, now: Math.max(d.at, clock) };
+	const make = (s: Nav): { rows: Row[]; q: DrawContext } => {
+		const q: DrawContext = {
+			palette: p,
+			data: d,
+			details: det,
+			nav: s,
+			place: place(s, d),
+			width: W,
+			height: H,
+			view,
+			isWide: W >= 100,
+			mostRows: 0,
+			now: Math.max(d.at, clock),
+		};
 		return { rows: paint(q), q };
 	};
 	let shot = make(s);
 	let act: Act | null = null; // what the keys of this frame ask for: posts of one frame replace each other
 	const press1 = (k: string, seen = s.seen, clicked = false) => {
-		const r = step(clicked ? click(s, k) : s, k, d, det, shot.q.most, view);
+		const r = step(clicked ? click(s, k) : s, k, d, det, shot.q.mostRows, view);
 		if (r.s === s && !r.act && seen === s.seen) return;
 		s = { ...r.s, seen, who: d.key };
 		surface.setState(s);
@@ -1333,32 +1209,32 @@ export default function Screen(props: Props, surface: any) {
 		if (e.type !== 'up' || (e.button && e.button !== 'left')) return;
 		let x = 0;
 		for (const sp of shot.rows[e.y] ?? []) {
-			if (e.x < x + sp.t.length) {
-				if (sp.k) {
+			if (e.x < x + sp.text.length) {
+				if (sp.key) {
 					if (s.mode === 'search') {
 						press1('return');
 						shot = make(s);
 					}
-					press1(sp.k, s.seen, true);
+					press1(sp.key, s.seen, true);
 				}
 				return;
 			}
-			x += sp.t.length;
+			x += sp.text.length;
 		}
 	});
 	const { Box, Text } = surface.elements;
 	return (
-		<Box flexDirection="column" width={W} height={H} backgroundColor={p.bg}>
+		<Box flexDirection="column" width={W} height={H} backgroundColor={p.background}>
 			{shot.rows.map((r) => (
 				<Text wrap="clip">
-					{join(r, p).map((x) => (
+					{mergeSpans(r, p).map((x) => (
 						<Text
-							color={x.c ?? p.text}
-							{...(x.b === p.bg ? {} : { backgroundColor: x.b })}
-							{...(x.w ? { weight: 'bold' } : {})}
-							{...(x.u ? { underline: true } : {})}
+							color={x.colour ?? p.text}
+							{...(x.background === p.background ? {} : { backgroundColor: x.background })}
+							{...(x.bold ? { weight: 'bold' } : {})}
+							{...(x.underline ? { underline: true } : {})}
 						>
-							{x.t.replace(/\u200b/g, '')}
+							{x.text.replace(/\u200b/g, '')}
 						</Text>
 					))}
 				</Text>
@@ -1367,38 +1243,40 @@ export default function Screen(props: Props, surface: any) {
 	);
 }
 
-function paint(q: Ctx): Row[] {
-	const { p, d, s, v, W, H, wide } = q,
+function paint(q: DrawContext): Row[] {
+	const { palette: p, data: d, nav: s, place: v, width: W, height: H, isWide: wide } = q,
 		at = s.only ? 2 : s.tab;
 	const tab = (n: number, t: string, c: number | string, hot = false): Row => {
 		const on = n === at,
-			b = on ? p.pri : undefined,
+			b = on ? p.primary : undefined,
 			k = String(n + 1);
 		return [
-			{ t: ` ${n + 1} `, c: on ? p.priFg : p.muted, b, k },
-			{ t: t + ' ', c: on ? p.priFg : p.text2, b, w: on, k },
-			...(c ? [{ t: `(${c}) `, c: on ? p.priFg : hot ? p.warn : p.muted, b, w: on, k }] : []),
-			{ t: ' ' },
+			{ text: ` ${n + 1} `, colour: on ? p.onPrimary : p.muted, background: b, key: k },
+			{ text: t + ' ', colour: on ? p.onPrimary : p.softText, background: b, bold: on, key: k },
+			...(c
+				? [{ text: `(${c}) `, colour: on ? p.onPrimary : hot ? p.warning : p.muted, background: b, bold: on, key: k }]
+				: []),
+			{ text: ' ' },
 		];
 	};
 	const old = q.now - d.at,
-		age = ago(new Date(d.at).toISOString(), q.now);
-	const head = ends(
+		age = formatAge(new Date(d.at).toISOString(), q.now);
+	const head = spreadRow(
 		[
-			...tab(0, 'For you', forMe(d), true),
-			...tab(1, W < 46 ? 'All' : 'All work', d.items.length && !d.missing.includes('items') ? openWork(d) : 0),
+			...tab(0, 'For you', needsMeCount(d), true),
+			...tab(1, W < 46 ? 'All' : 'All work', d.items.length && !d.missing.includes('items') ? openItemCount(d) : 0),
 			...tab(2, 'Lines', 0),
 		],
 		wide
 			? [
 					{
-						t: `${cut(d.org, 28)}, ${who(d.me)}, updated ${old < 60000 ? 'just now' : age + ' ago'}   ${badge(!!q.view?.acts)} `,
-						c: p.muted,
-						k: 'g',
+						text: `${shorten(d.org, 28)}, ${nameFromEmail(d.me)}, updated ${old < 60000 ? 'just now' : age + ' ago'}   ${betaBadge(!!q.view?.acts)} `,
+						colour: p.muted,
+						key: 'g',
 					},
 				]
 			: W >= 72
-				? [{ t: `${badge(!!q.view?.acts)} `, c: p.muted }]
+				? [{ text: `${betaBadge(!!q.view?.acts)} `, colour: p.muted }]
 				: [],
 		W,
 	);
@@ -1418,15 +1296,19 @@ function paint(q: Ctx): Row[] {
 		long = said.length > W - 2,
 		foot =
 			said && !long
-				? [{ t: ` ${said}`, c: q.view?.bad ? p.warn : p.ok }]
-				: ends([{ t: ` ${keys}`, c: p.muted }], s.mode ? [] : [{ t: '? help ', c: p.muted, k: '?' }], W);
+				? [{ text: ` ${said}`, colour: q.view?.bad ? p.warning : p.success }]
+				: spreadRow(
+						[{ text: ` ${keys}`, colour: p.muted }],
+						s.mode ? [] : [{ text: '? help ', colour: p.muted, key: '?' }],
+						W,
+					);
 	const h = H - 3,
 		bar: Row[] = [];
 	// A message that does not fit on the last row, such as a link to copy by hand, is shown whole.
 	if (long) {
 		for (let t = said; t;) {
-			const c = chop(t, W - 2);
-			bar.push([{ t: ` ${c}`, c: q.view?.bad ? p.warn : p.ok }]);
+			const c = startThatFits(t, W - 2);
+			bar.push([{ text: ` ${c}`, colour: q.view?.bad ? p.warning : p.success }]);
 			t = t.slice(c.length);
 		}
 		bar.push([]);
@@ -1438,43 +1320,43 @@ function paint(q: Ctx): Row[] {
 				`${d.error ? 'Port is not answering.' : 'Not refreshed lately.'} This is from ${age} ago. Press g to try again.`,
 				W - 2,
 				p,
-				p.bad,
-			).map((r) => [{ t: ' ' }, ...link([r], 'g')[0]!]),
+				p.danger,
+			).map((r) => [{ text: ' ' }, ...makeClickable([r], 'g')[0]!]),
 			[],
 		);
 	if (d.missing.some((m) => m !== 'items') || (d.missing.length && s.tab === 2))
 		bar.push(
 			...prose(
-				`You can’t see ${hiddenFrom(d)}, so some names and progress are missing. A Port admin can allow it. Press m to copy a message for them.`,
+				`You can’t see ${missingPartNames(d)}, so some names and progress are missing. A Port admin can allow it. Press m to copy a message for them.`,
 				W - 2,
 				p,
-				p.warn,
-			).map((r) => [{ t: ' ' }, ...link([r], 'm')[0]!]),
+				p.warning,
+			).map((r) => [{ text: ' ' }, ...makeClickable([r], 'm')[0]!]),
 			[],
 		);
-	if (leftOut(d) && s.tab > 0)
+	if (leftOutNotice(d) && s.tab > 0)
 		bar.push(
-			...prose(leftOut(d), W - 2, p, p.muted)
+			...prose(leftOutNotice(d), W - 2, p, p.muted)
 				.slice(0, H < 30 ? 1 : 3)
-				.map((r) => [{ t: ' ' }, ...r]),
+				.map((r) => [{ text: ' ' }, ...r]),
 			[],
 		);
 	if (q.view?.tips && !s.mode && H >= 24)
 		bar.push(
-			[{ t: ' New here?', c: p.text, w: true }],
-			...tips(false, q.view.acts)
-				.flatMap((t, n) => prose(`${n + 1}. ${t}`, W - 3, p, p.text2))
-				.map((r): Row => [{ t: ' ' }, ...r]),
-			[{ t: ' ' }, ...button(p, 'x', 'Got it')],
+			[{ text: ' New here?', colour: p.text, bold: true }],
+			...firstTimeTips(false, q.view.acts)
+				.flatMap((t, n) => prose(`${n + 1}. ${t}`, W - 3, p, p.softText))
+				.map((r): Row => [{ text: ' ' }, ...r]),
+			[{ text: ' ' }, ...buttonRow(p, 'x', 'Got it')],
 			[],
 		);
 	if (s.tab === 1 && (s.mode === 'search' || s.q))
 		bar.push(
 			[
-				{ t: ' / ', c: p.muted, k: '/' },
-				{ t: s.q, c: p.text, w: true, k: '/' },
-				{ t: s.mode === 'search' ? '▏' : '', c: p.pri },
-				{ t: `  ${count(v.flat.length, 'match', 'matches')}`, c: p.muted },
+				{ text: ' / ', colour: p.muted, key: '/' },
+				{ text: s.q, colour: p.text, bold: true, key: '/' },
+				{ text: s.mode === 'search' ? '▏' : '', colour: p.primary },
+				{ text: `  ${countLabel(v.flat.length, 'match', 'matches')}`, colour: p.muted },
 			],
 			[],
 		);
@@ -1482,41 +1364,50 @@ function paint(q: Ctx): Row[] {
 		const l = v.lanes.find((y) => y.line.id === s.only!.line);
 		bar.push(
 			[
-				{ t: ' ← Lines ', c: p.text, k: 'left' },
-				{ t: ` ${l?.line.title}, ${l?.at.find((a) => a.id === s.only!.stage)?.title ?? 'not started'}`, c: p.muted },
+				{ text: ' ← Lines ', colour: p.text, key: 'left' },
+				{
+					text: ` ${l?.line.title}, ${l?.stages.find((a) => a.id === s.only!.stage)?.title ?? 'not started'}`,
+					colour: p.muted,
+				},
 			],
 			[],
 		);
 	} else if (s.old && s.tab === 1)
 		bar.push(
 			[
-				{ t: ` Waiting over 2 days: ${v.flat.length} `, c: p.warn, w: true },
-				{ t: ' d shows all', c: p.muted, k: 'd' },
+				{ text: ` Waiting over 2 days: ${v.flat.length} `, colour: p.warning, bold: true },
+				{ text: ' d shows all', colour: p.muted, key: 'd' },
 			],
 			[],
 		);
-	const inset = (rows: Row[], x: number, w: number): Row[] => rows.map((r) => fit([{ t: ' '.repeat(x) }, ...r], w, p.bg)),
+	const inset = (rows: Row[], x: number, w: number): Row[] =>
+			rows.map((r) => fitRow([{ text: ' '.repeat(x) }, ...r], w, p.background)),
 		room = Math.max(1, h - bar.length);
 	let main: Row[];
 	if (s.hold || s.mode === 'gone') main = inset(decision(q, Math.min(W - 6, 100), room), 3, W);
 	else if (s.mode === 'help') main = inset(help(q, W - 6, room), 3, W);
-	else if (s.tab === 2) main = linesTab(q, W - 2, room).map((r) => fit([{ t: ' ' }, ...r], W, p.bg));
+	else if (s.tab === 2) main = linesTab(q, W - 2, room).map((r) => fitRow([{ text: ' ' }, ...r], W, p.background));
 	else if (!v.it) main = inset(empty(q, W - 6), 3, W);
 	else if (s.read) main = inset(reader(q, v.it, W - 4, room), 2, W);
 	else if (wide) {
 		const lw = Math.min(56, Math.floor(W * 0.36)),
-			a = box(list(q, lw, room, p.raised), lw, room, p.raised),
-			b = box(inset(item(q, v.it, W - lw - 6, room), 3, W - lw), W - lw, room, p.bg);
+			a = fitRows(list(q, lw, room, p.raised), lw, room, p.raised),
+			b = fitRows(inset(item(q, v.it, W - lw - 6, room), 3, W - lw), W - lw, room, p.background);
 		main = a.map((r, n) => [...r, ...b[n]!]);
 	} else {
 		const need = v.flat.length + v.groups.length * 2 - 1,
 			lh = Math.min(need, room < 28 ? 4 : Math.floor(room * 0.3));
 		main = [
-			...box(list(q, W, lh, p.raised), W, lh, p.raised),
-			fit([], W, p.bg),
+			...fitRows(list(q, W, lh, p.raised), W, lh, p.raised),
+			fitRow([], W, p.background),
 			...inset(item(q, v.it, W - 4, room - lh - 1), 2, W),
 		];
 	}
-	return [fit(head, W, p.bg), fit([], W, p.bg), ...box([...bar, ...main], W, h, p.bg), fit(foot, W, p.bg)];
+	return [
+		fitRow(head, W, p.background),
+		fitRow([], W, p.background),
+		...fitRows([...bar, ...main], W, h, p.background),
+		fitRow(foot, W, p.background),
+	];
 }
 export { START };

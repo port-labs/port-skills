@@ -2,10 +2,12 @@
 // Nothing changes in Port unless the person turned actions on, and then only through dispatch().
 import type { Register } from 'claude-code';
 import type { Bell, Data, Detail, Gate, Item, Job, Look, Nav, Order, Press, Region, Scope, View } from '../types';
-import { DARK, DECIDES, LIGHT, WORDS, count, cut, hiddenFrom, lineOffers, needsMe, offers } from './kit';
-import { fillRoles, loadAll, onlyReads, peek, pick, readItem, refused, squeeze, tidy, unread, webLink } from './load';
-import type { Call } from './load';
+import { ACTION_NOTE, DECIDES, lineOffers, offers } from './actions';
 import { memory } from './memory';
+import { refused, tidy, webLink } from './port-text';
+import { readItem, squeeze, unread } from './read-item';
+import { fillRoles, loadAll, onlyReads, peek, pick } from './read-port';
+import type { Call } from './read-port';
 import { complete, onlyWrites, send } from './send';
 import {
 	LOADING,
@@ -26,6 +28,9 @@ import {
 } from './state';
 import { START, click, orderOf, place, step } from './step';
 import type { Act } from './step';
+import { countLabel, shorten } from './text';
+import { DARK, LIGHT } from './theme';
+import { missingPartNames, needsMe } from './work';
 import { App } from './app';
 import { Setup, forAdmin } from './setup';
 
@@ -306,7 +311,7 @@ async function dispatch($: any, o: Order, { mark, at }: typeof memory.confirmati
 			(x.ask?.cp ?? '') === o.cp &&
 			(x.ask?.seen ?? '') === o.seen;
 	if (!fits) return stop('It changed in Port since you read it.');
-	if (o.words.length > (WORDS[o.verb]?.most ?? 0) || !complete(o)) return stop('Something is missing.');
+	if (o.words.length > (ACTION_NOTE[o.verb]?.maxLength ?? 0) || !complete(o)) return stop('Something is missing.');
 	memory.isSending = true;
 	const mine = memory.personNumber,
 		server = d.key.split('|')[0]!,
@@ -351,9 +356,9 @@ const ring = async ($: any, d: Data) => {
 	const m = needsMe(d.items);
 	await updateBell($, (b: Bell) => ({
 		...b,
-		ask: m.ask.length,
-		fix: m.fix.length,
-		top: (m.ask[0] ?? m.fix[0])?.title ?? '',
+		ask: m.toDecide.length,
+		fix: m.toFix.length,
+		top: (m.toDecide[0] ?? m.toFix[0])?.title ?? '',
 		key: d.key,
 	}));
 };
@@ -413,7 +418,7 @@ const show = async ($: any, full: boolean, focus = true) => {
 		id: PANE,
 		title: 'Port factory',
 		...(focus ? { focus } : {}),
-		...(inApp ? {} : { backgroundColor: (light ? LIGHT : DARK).bg }),
+		...(inApp ? {} : { backgroundColor: (light ? LIGHT : DARK).background }),
 		...(full ? { placement: 'full' } : { columns: 76 }),
 	} as any);
 };
@@ -510,7 +515,8 @@ async function act($: any, a: Act | null | undefined, surface?: string, was = { 
 		const url = 'url' in a.open ? a.open.url : webLink(d.region, d.orgId, a.open.kind, a.open.id);
 		await (a.copy ? copy($, url, surface) : browse($, url));
 	}
-	if (a?.admin && d) await copy($, forAdmin(d.org, hiddenFrom(d)), surface, 'Message copied. Paste it to your Port admin.');
+	if (a?.admin && d)
+		await copy($, forAdmin(d.org, missingPartNames(d)), surface, 'Message copied. Paste it to your Port admin.');
 	if (a?.tips) await seenTips($);
 	if (a?.again) void load($, true);
 	if (a?.send) void dispatch($, a.send, was);
@@ -744,7 +750,9 @@ export const register: Register = (on) => {
 					go: (key: string) => go($, key, e.surface),
 					type: (t: string) =>
 						updateNav($, (y: Nav) =>
-							y.mode === 'note' || y.mode === 'form' ? { ...y, note: t.slice(0, WORDS[y.hold!.verb]?.most ?? 4000) } : y,
+							y.mode === 'note' || y.mode === 'form'
+								? { ...y, note: t.slice(0, ACTION_NOTE[y.hold!.verb]?.maxLength ?? 4000) }
+								: y,
 						),
 					find: (t: string) =>
 						updateNav($, (y: Nav) => ({ ...y, tab: 1, q: t, sel: '', read: false, hold: null, mode: '' as const })),
@@ -778,7 +786,7 @@ export const register: Register = (on) => {
 		) : (
 			<Box flexDirection="column">
 				{screen}
-				<Box height={1} justifyContent="flex-end" backgroundColor={p.bg}>
+				<Box height={1} justifyContent="flex-end" backgroundColor={p.background}>
 					{n.mode && n.mode !== 'help' ? (
 						<Text> </Text>
 					) : (
@@ -808,13 +816,15 @@ export const register: Register = (on) => {
 			n = b.ask + b.fix;
 		if (!memory.remindersOn || e.props.hasSurvey || v.shown || !n) return next(e);
 		const { Box, Text } = $.ui.resolve(e) as any;
-		const say = [b.ask && count(b.ask, 'decision'), b.fix && count(b.fix, 'failed item')].filter(Boolean).join(' and ');
+		const say = [b.ask && countLabel(b.ask, 'decision'), b.fix && countLabel(b.fix, 'failed item')]
+			.filter(Boolean)
+			.join(' and ');
 		return (
 			<Box>
 				<Text wrap="truncate-end">
 					<Text>{say} for you in Port. </Text>
 					<Text dimColor>
-						{cut(b.top, 50)}
+						{shorten(b.top, 50)}
 						{'  /'}
 						{memory.commandName}
 					</Text>

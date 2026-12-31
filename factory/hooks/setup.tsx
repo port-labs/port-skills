@@ -1,8 +1,8 @@
 // Everything a person can meet before their factory is on screen: signing in, waiting, and each thing that can be in the way.
 // say() decides the words once; Setup draws them in the terminal and in the app.
 import type { Gate, Region } from '../types';
-import { DARK, LIGHT } from './kit';
-import { APP } from './load';
+import { APP } from './port-text';
+import { DARK, LIGHT } from './theme';
 
 export const DOCS = 'https://docs.port.io/factory-lines/overview/',
 	GUIDE = 'https://docs.port.io/factory-lines/build-factory-lines/set-up-the-line/create-a-line/',
@@ -191,13 +191,13 @@ export function Setup(
 			</Box>
 		);
 	return (
-		<Box flexDirection="column" paddingX={2} paddingY={1} gap={1} backgroundColor={p.bg}>
+		<Box flexDirection="column" paddingX={2} paddingY={1} gap={1} backgroundColor={p.background}>
 			<Text color={p.text} weight="bold">
 				{w.title}
 			</Text>
 			<Box flexDirection="column">
 				{w.text.map((t) => (
-					<Text color={p.text2}>{t}</Text>
+					<Text color={p.softText}>{t}</Text>
 				))}
 			</Box>
 			{w.steps ? (
@@ -215,8 +215,8 @@ export function Setup(
 							<Button key={`go-${c.key}`} plain hotkey={c.hot} label={c.label} onPress={() => o.press(c.key, c.url)}>
 								{/* the terminal writes the key in front by itself */}
 								<Text
-									color={pri ? p.priFg : p.text}
-									backgroundColor={pri ? p.pri : p.hover}
+									color={pri ? p.onPrimary : p.text}
+									backgroundColor={pri ? p.primary : p.hover}
 									weight={pri ? 'bold' : 'regular'}
 								>{` ${c.label} `}</Text>
 							</Button>
@@ -224,7 +224,7 @@ export function Setup(
 					})}
 				</Box>
 			) : null}
-			{o.note ? <Text color={p.ok}>{o.note}</Text> : null}
+			{o.note ? <Text color={p.success}>{o.note}</Text> : null}
 			{w.detail ? <Text color={p.muted}>{w.detail}</Text> : null}
 		</Box>
 	);

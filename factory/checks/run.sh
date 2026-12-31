@@ -39,8 +39,8 @@ decides() {
 	copy_plugin "$temp/decides"
 	hooks=$temp/decides/factory/hooks
 	rm "$hooks/panel.test.tsx"
-	sed 's/DECIDES: boolean = false/DECIDES: boolean = true/' factory/hooks/kit.ts >"$hooks/kit.ts"
-	grep -q 'DECIDES: boolean = true' "$hooks/kit.ts"
+	sed 's/DECIDES: boolean = false/DECIDES: boolean = true/' factory/hooks/actions.ts >"$hooks/actions.ts"
+	grep -q 'DECIDES: boolean = true' "$hooks/actions.ts"
 	claude plugin test "$temp/decides"
 }
 

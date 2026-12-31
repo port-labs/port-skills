@@ -1,8 +1,10 @@
 // Every key and click goes through step(): (where the person is, what they pressed) -> (where they are now, what to do).
 // Both layouts share it, so a key means the same thing everywhere. Nothing here changes anything in Port: send is a request, which register.tsx checks again.
 import type { Data, Detail, Hold, Item, Nav, Order, Question, Verb } from '../types';
-import { KEY, NONE, SORTS, WORDS, everything, findLine, forYou, lanes, lineOffers, offers, seenOnly, stageOf } from './kit';
-import type { May } from './kit';
+import { ACTION_KEY, ACTION_NOTE, ACTIONS_OFF, lineOffers, offers } from './actions';
+import type { ActionSettings } from './actions';
+import { visibleText } from './text';
+import { buildLanes, currentStageId, findLines, groupsForYou, groupsOfAllWork, LANE_SORTS } from './work';
 export const START: Nav = {
 	tab: 0,
 	sel: '',
@@ -38,14 +40,14 @@ export type Act = {
 export const place = (s: Nav, d: Data) => {
 	const groups =
 		s.tab === 0
-			? forYou(d.items)
+			? groupsForYou(d.items)
 			: s.tab === 1
-				? everything(d.items, s.q, s.only, d.lines, s.old && !s.only ? new Date(d.at - 2 * 864e5).toISOString() : '')
+				? groupsOfAllWork(d.items, s.q, s.only, d.lines, s.old && !s.only ? new Date(d.at - 2 * 864e5).toISOString() : '')
 				: [];
 	const flat = groups.flatMap((g) => g.items),
-		L = lanes(d.items, d.lines, s.sort);
+		L = buildLanes(d.items, d.lines, s.sort);
 	const lane = L.find((l) => l.line.id === s.line) ?? L[0],
-		busy = lane?.at.filter((q) => q.items.length) ?? [];
+		busy = lane?.stages.filter((q) => q.items.length) ?? [];
 	const stage = busy.find((q) => q.id === s.stage) ?? busy[0];
 	return { groups, flat, it: flat.find((i) => i.id === s.sel) ?? flat[0], lanes: L, lane, busy, stage };
 };
@@ -72,7 +74,7 @@ const holdOn = (verb: Verb, d: Data, id: string, x?: Detail): Hold => ({
 	seen: x?.ask?.seen ?? '',
 });
 // An open question belongs to one item or line, as it was when it opened. Everything behind it has to hold still, at every key.
-const holds = (h: Hold, s: Nav, d: Data, det: Record<string, Detail>, may: May) => {
+const holds = (h: Hold, s: Nav, d: Data, det: Record<string, Detail>, may: ActionSettings) => {
 	const x = det[h.id],
 		line = h.verb === 'pause' || h.verb === 'resume',
 		now = holdOn(h.verb, d, h.id, line ? undefined : x);
@@ -100,7 +102,7 @@ export const fieldsOf = (form: Question[], picks: Nav['picks']): Record<string, 
 		form.flatMap((q, n) => {
 			const p = picks[n] && {
 				...picks[n]!,
-				text: picks[n]!.own || !q.options.length ? seenOnly(picks[n]!.text) : picks[n]!.text,
+				text: picks[n]!.own || !q.options.length ? visibleText(picks[n]!.text) : picks[n]!.text,
 			};
 			return !p
 				? []
@@ -125,7 +127,7 @@ export const orderOf = (s: Nav, x: Detail | undefined): Order | null =>
 		? null
 		: {
 				...s.hold,
-				words: WORDS[s.hold.verb] ? seenOnly(s.note) : '',
+				words: ACTION_NOTE[s.hold.verb] ? visibleText(s.note) : '',
 				fields: s.hold.verb === 'answer' ? fieldsOf(x?.ask?.form ?? [], s.picks) : {},
 			};
 function deciding(s: Nav, h: Hold, k: string, x: Detail | undefined, more: number): { s: Nav; act?: Act } {
@@ -144,12 +146,12 @@ function deciding(s: Nav, h: Hold, k: string, x: Detail | undefined, more: numbe
 				: '',
 		write = () => (text ? to({ note: (s.note + text).slice(0, most).replace(/[\ud800-\udbff]$/, '') }) : stay);
 	const form = x?.ask?.form ?? [],
-		words = WORDS[h.verb],
-		most = words?.most ?? 4000,
+		words = ACTION_NOTE[h.verb],
+		most = words?.maxLength ?? 4000,
 		erase = s.note.replace(/([\ud800-\udbff][\udc00-\udfff]|[^])$/, '');
 	if (s.mode === 'note') {
 		if (k === 'left' || k === 'no') return to(SHUT); // the words stay, for when the person comes back to the same try
-		if (next) return words?.must && !s.note.trim() ? stay : to({ mode: 'sure', scroll: 0 });
+		if (next) return words?.isRequired && !s.note.trim() ? stay : to({ mode: 'sure', scroll: 0 });
 		return k === 'backspace' ? to({ note: erase }) : write();
 	}
 	if (s.mode === 'form') {
@@ -206,7 +208,7 @@ export function step(
 	d: Data,
 	det: Record<string, Detail>,
 	most: number,
-	may: May = NONE,
+	may: ActionSettings = ACTIONS_OFF,
 ): { s: Nav; act?: Act } {
 	if (s.mode === 'gone') return ['return', 'left', 'next', 'no'].includes(k) ? { s: { ...s, ...SHUT } } : { s };
 	// Port that does not answer for a while has changed nothing: the question stays, only yes has to wait.
@@ -228,8 +230,8 @@ export function step(
 				...more,
 				scroll: 0,
 				hold: h,
-				mode: verb === 'answer' ? ('form' as const) : WORDS[verb] ? ('note' as const) : ('sure' as const),
-				note: s.noteFor === noteFor && WORDS[verb] ? s.note : '',
+				mode: verb === 'answer' ? ('form' as const) : ACTION_NOTE[verb] ? ('note' as const) : ('sure' as const),
+				note: s.noteFor === noteFor && ACTION_NOTE[verb] ? s.note : '',
 				noteFor,
 			},
 		};
@@ -266,7 +268,7 @@ export function step(
 		return to({ q: (s.q + k.slice(5).replace(/[\s\p{C}]+/gu, ' ')).slice(0, 200), sel: '' });
 	if (s.mode === 'search' && !/^\w+:/.test(k)) {
 		if (k === 'return' && !v.flat.length) {
-			const l = findLine(d.lines, s.q)[0];
+			const l = findLines(d.lines, s.q)[0];
 			return l ? to(line(l.id)) : stay;
 		}
 		if (k === 'return' || k === 'down') return to({ mode: '' });
@@ -293,7 +295,7 @@ export function step(
 	}
 	if (k.startsWith('go:')) {
 		const i = d.items.find((q) => q.id === k.slice(3));
-		return i ? to(open(i.line, stageOf(i, d.lines), i.id)) : stay;
+		return i ? to(open(i.line, currentStageId(i, d.lines), i.id)) : stay;
 	}
 	if (k.startsWith('line:')) return to(line(k.slice(5)));
 	if (k.startsWith('at:')) {
@@ -330,7 +332,7 @@ export function step(
 				{ line: l.line.id },
 				{ open: { kind: 'line', id: l.line.id }, ...(k === 'y' ? { copy: true as const } : {}) },
 			);
-		if (k === 's') return to({ sort: (s.sort + 1) % SORTS.length, line: l.line.id });
+		if (k === 's') return to({ sort: (s.sort + 1) % LANE_SORTS.length, line: l.line.id });
 		return stay;
 	}
 	if (s.read) {
@@ -345,7 +347,7 @@ export function step(
 		}
 		if (k === 'return' && it) return to({ read: true, scroll: 0, sel: it.id });
 		if (k === 'return') {
-			const l = findLine(d.lines, s.q)[0];
+			const l = findLines(d.lines, s.q)[0];
 			if (l) return to(line(l.id));
 		}
 		if (back && s.only) return to({ ...tab(2), line: s.only.line, stage: s.only.stage });
@@ -353,7 +355,7 @@ export function step(
 		if (k === 'd' && s.tab === 1 && !s.only) return to({ old: !s.old, sel: '' });
 	}
 	if (!it) return stay;
-	const verb = offers(d, it, x, may).find((q) => KEY[q] === k);
+	const verb = offers(d, it, x, may).find((q) => ACTION_KEY[q] === k);
 	// Approving takes two steps by design: the item is opened first, so its text is on screen. Only then can it be approved.
 	if (verb)
 		return verb === 'approve' && !(s.read && s.sel === it.id)

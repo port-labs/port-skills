@@ -2,7 +2,7 @@
 // Any await can let another event change it. So read memory.x at the moment you need it, and copy it before an await only to see whether it changed.
 import type { Timer } from 'claude-code';
 import type { Job } from '../types';
-import type { RoleCache } from './load';
+import type { RoleCache } from './read-port';
 
 export const memory = {
 	// ---- loading

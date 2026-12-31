@@ -2,8 +2,11 @@
 import { expect, test } from 'bun:test';
 import { NOW, org } from './port';
 import type { Scenario } from './port';
-import { loadAll, readItem } from '../hooks/load';
-import { lineName, people, portLabel, safeText } from '../hooks/kit';
+import { portButtonLabel } from '../hooks/actions';
+import { readItem } from '../hooks/read-item';
+import { loadAll } from '../hooks/read-port';
+import { safeMarkdown } from '../hooks/text';
+import { lineName, waitingOnNames } from '../hooks/work';
 import { bits } from '../hooks/screen';
 import { START, askFor, place, step } from '../hooks/step';
 
@@ -53,13 +56,15 @@ test('g refreshes', () => expect(run(['g']).act).toEqual({ again: true }));
 test('what the main button says', async () => {
 	for (const i of d.items) {
 		const x = await readItem(call, d, i),
-			t = portLabel(i, x);
+			t = portButtonLabel(i, x);
 		if (i.state === 'ask') {
-			expect(portLabel(i, { ...x, canAnswer: false })).toBe('Open in Port');
-			expect(portLabel(i, { ...x, canAnswer: null })).toBe(x.ask?.kind === 'question' ? 'Answer in Port' : 'Decide in Port');
+			expect(portButtonLabel(i, { ...x, canAnswer: false })).toBe('Open in Port');
+			expect(portButtonLabel(i, { ...x, canAnswer: null })).toBe(
+				x.ask?.kind === 'question' ? 'Answer in Port' : 'Decide in Port',
+			);
 		} else if (i.state === 'failed') {
-			expect(portLabel(i, { ...x, canUpdate: null })).toBe('Fix in Port');
-			expect(portLabel(i, { ...x, canUpdate: false })).toBe('Open in Port');
+			expect(portButtonLabel(i, { ...x, canUpdate: null })).toBe('Fix in Port');
+			expect(portButtonLabel(i, { ...x, canUpdate: false })).toBe('Open in Port');
 		} else expect(t).toBe('Open in Port');
 	}
 });
@@ -81,7 +86,7 @@ test('over 2 days, oldest first, everywhere', () => {
 test('one click opens an item, a line or a stage', () => {
 	expect(run([`open:${d.items[3].id}`]).s).toMatchObject({ sel: d.items[3].id, read: true });
 	const l = place({ ...START, tab: 2 }, d).lanes.find((l) => l.items.length)!,
-		a = l.at.find((a) => a.items.length)!;
+		a = l.stages.find((a) => a.items.length)!;
 	expect(run([`in:${l.line.id}:${a.id}`]).s.only).toEqual({ line: l.line.id, stage: a.id });
 });
 test('without access to lines, items still say where they are', async () => {
@@ -90,7 +95,7 @@ test('without access to lines, items still say where they are', async () => {
 	expect(lineName(d, i)).toBe(i.line);
 });
 test('a role is named', () =>
-	expect(people({ ...d.items[0], users: [], teams: [], roles: ['Approver'] }, d.me)).toEqual(['the Approver role']));
+	expect(waitingOnNames({ ...d.items[0], users: [], teams: [], roles: ['Approver'] }, d.me)).toEqual(['the Approver role']));
 
 test('text from Port in the app: only web links, no picture from elsewhere, no HTML, also where code is faked', () => {
 	const bad = [
@@ -119,10 +124,10 @@ test('text from Port in the app: only web links, no picture from elsewhere, no H
 			`\`\`\`\`\n\`\`\`\n\`\`\`\`\n${b}`,
 			`~~~\n\`\`\`\n~~~\n${b}`,
 		])
-			expect(safeText(t)).not.toMatch(/!\[|\][(:](?!\s*<?https?:\/\/)|<(?!https?:\/\/)[a-z\/!]/i);
+			expect(safeMarkdown(t)).not.toMatch(/!\[|\][(:](?!\s*<?https?:\/\/)|<(?!https?:\/\/)[a-z\/!]/i);
 	const fine =
 		'See [the PR](https://github.com/a/b/pull/1), <https://port.io>, C:\\Users and a < b\n\n[r]: https://port.io\n\n- [ ] one\n';
-	expect(safeText(fine)).toBe(fine);
+	expect(safeMarkdown(fine)).toBe(fine);
 });
 test('a question for Claude carries only an id that Port could have made', () => {
 	const i = { id: 'ACME-1', state: 'ask' } as any;
@@ -134,7 +139,7 @@ test('a question for Claude carries only an id that Port could have made', () =>
 test('long text without a break is quick to make safe', () => {
 	for (const t of ['a', '`', '<', '[', '![', 'a:/', '```\n']) {
 		const at = performance.now();
-		safeText(t.repeat(60000));
+		safeMarkdown(t.repeat(60000));
 		expect(performance.now() - at).toBeLessThan(300);
 	}
 	for (const t of ['[](a', '[', '`', '`a', '**a', '|', '| ', '<b>', '*a', 'a ']) {

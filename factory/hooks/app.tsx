@@ -2,57 +2,59 @@
 // It shares step() with the terminal, so a press means the same thing in both.
 import type { Data, Detail, Item, Nav, View } from '../types';
 import {
-	safeText,
-	DARK,
-	KEY,
-	LABEL,
-	SORTS,
-	STATE,
-	STATES,
-	WORDS,
-	badge,
+	ACTION_KEY,
+	ACTION_LABEL,
+	ACTION_NOTE,
+	betaBadge,
+	confirmationText,
+	firstTimeTips,
 	lineOffers,
 	offers,
-	plan,
-	tips,
-	agent,
-	ago,
-	avg,
-	awayOf,
-	count,
-	cut,
-	dur,
-	findLine,
-	forMe,
-	heldOf,
-	hiddenFrom,
-	allRead,
-	inAll,
-	isLive,
-	UNSURE,
-	leftOut,
-	lineName,
+	portButtonLabel,
+} from './actions';
+import { itemCost, itemFacts, itemSituation } from './item-summary';
+import type { DrawContext } from './item-summary';
+import { webLink } from './port-text';
+import {
+	countLabel,
+	formatAge,
+	formatDollars,
+	formatDuration,
 	linkName,
+	nameFromEmail,
+	safeMarkdown,
+	shorten,
+} from './text';
+import { DARK, STATE, STATE_ORDER } from './theme';
+import {
+	averageCost,
+	findLines,
+	isAgentRun,
+	isEverythingRead,
+	isLiveLane,
+	LANE_SORTS,
+	leftOutNotice,
+	lineName,
+	MAYBE_MORE_FOR_YOU,
+	missingPartNames,
 	needsMe,
-	oldest,
-	people,
-	portLabel,
-	total as openWork,
-	usd,
-	waitsOn,
-	who,
+	needsMeCount,
+	notShownCount,
+	openCountInState,
+	openItemCount,
+	slotsHeld,
+	waitingOnNames,
+	waitingOnText,
+	waitingSince,
 	whyQueued,
-} from './kit';
-import type { Lane } from './kit';
-import { facts, situation, total } from './screen';
-import type { Ctx } from './screen';
-import { webLink } from './load';
+} from './work';
+import type { Lane } from './work';
 import { place } from './step';
 
 const raw = (t: string) => t.replace(/\u200b/g, '');
 const esc = (t: string) => raw(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 // Status colours are Port's. They are always a fill with dark ink on it, so they read on a light and on a dark app.
-const fill = (state: string) => DARK[STATE[state]![2]];
+const fill = (state: string) => DARK[STATE[state]!.colour];
 const svg = (w: number, h: number, body: string) =>
 	`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`;
 const SHAPE: Record<string, string> = {
@@ -69,7 +71,7 @@ const SHAPE: Record<string, string> = {
 const mark = (state: string) =>
 	SHAPE[state]!.replace(/fill="F"\/>/, 'fill="F" stroke="#7A7885" stroke-width="1"/>').replace(
 		/F(?=")/g,
-		state === 'done' ? DARK.ok : fill(state),
+		state === 'done' ? DARK.success : fill(state),
 	);
 // Port's official symbol in its white tile.
 const LOGO = svg(
@@ -102,9 +104,26 @@ export function App(
 		v = place(s, d),
 		wide = cols >= 96,
 		now = h0.now;
-	const q: Ctx = { p: DARK, d, det, s, v, W: 200, H: 60, wide: true, most: 0, now, view };
+	const q: DrawContext = {
+		palette: DARK,
+		data: d,
+		details: det,
+		nav: s,
+		place: v,
+		width: 200,
+		height: 60,
+		isWide: true,
+		mostRows: 0,
+		now,
+		view,
+	};
 	const icon = (state: string, size = 14) => (
-		<Svg source={svg(16, 16, mark(state))} alt={state === 'done' ? 'Passed' : STATE[state]![1]} width={size} height={size} />
+		<Svg
+			source={svg(16, 16, mark(state))}
+			alt={state === 'done' ? 'Passed' : STATE[state]!.label}
+			width={size}
+			height={size}
+		/>
 	);
 	const T = (t: string, o: any = {}) => <Text {...o}>{raw(t)}</Text>;
 	const dim = (t: string, o: any = {}) => T(t, { color: 'inactive', ...o });
@@ -166,11 +185,11 @@ export function App(
 			{kids}
 		</Box>
 	);
-	const md = (t: string) => <Markdown text={safeText(raw(t))} />;
+	const md = (t: string) => <Markdown text={safeMarkdown(raw(t))} />;
 
 	// ---- the top: whose factory, how fresh, and the three tabs
 	const m = needsMe(d.items),
-		mine = m.ask.length + m.fix.length,
+		mine = m.toDecide.length + m.toFix.length,
 		at = s.only ? 2 : s.tab,
 		stale = now - d.at > 240000 || !!d.error;
 	const tab = (n: number, t: string) => {
@@ -192,13 +211,13 @@ export function App(
 				<Box flexDirection="row" alignItems="center" gap="sm">
 					<Svg source={LOGO} alt="Port" width={28} height={28} />
 					{h2('Software Factory')}
-					{wide ? dim(`${cut(d.org, 28)}, ${who(d.me)}`) : null}
-					{dim(badge(view.acts), { size: 'footnote' })}
+					{wide ? dim(`${shorten(d.org, 28)}, ${nameFromEmail(d.me)}`) : null}
+					{dim(betaBadge(view.acts), { size: 'footnote' })}
 				</Box>
 				<Box flexDirection="row" alignItems="center" gap="sm">
 					{cols < 80 && !stale
 						? null
-						: T(stale ? `From ${ago(new Date(d.at).toISOString(), now)} ago` : 'Up to date', {
+						: T(stale ? `From ${formatAge(new Date(d.at).toISOString(), now)} ago` : 'Up to date', {
 								color: stale ? 'warning' : 'inactive',
 								size: 'footnote',
 							})}
@@ -207,8 +226,8 @@ export function App(
 			</Box>
 			<Box flexDirection="column">
 				<Box flexDirection="row" gap="lg">
-					{tab(0, `For you${forMe(d) ? `  ${forMe(d)}` : ''}`)}
-					{tab(1, d.missing.includes('items') ? 'All work' : `All work  ${openWork(d)}`)}
+					{tab(0, `For you${needsMeCount(d) ? `  ${needsMeCount(d)}` : ''}`)}
+					{tab(1, d.missing.includes('items') ? 'All work' : `All work  ${openItemCount(d)}`)}
 					{tab(2, 'Lines')}
 				</Box>
 				{rule()}
@@ -222,7 +241,7 @@ export function App(
 			{d.missing.length
 				? card(
 						[
-							T(`You can’t see ${hiddenFrom(d)}, so some names and progress are missing. A Port admin can allow it.`, {
+							T(`You can’t see ${missingPartNames(d)}, so some names and progress are missing. A Port admin can allow it.`, {
 								color: 'text',
 							}),
 							row(btn('m', 'Copy a message for your admin')),
@@ -230,7 +249,7 @@ export function App(
 						{ borderColor: 'warning' },
 					)
 				: null}
-			{leftOut(d) && s.tab > 0 ? dim(leftOut(d)) : null}
+			{leftOutNotice(d) && s.tab > 0 ? dim(leftOutNotice(d)) : null}
 			{view.note ? (
 				<Box flexDirection="row" gap="sm" alignItems="center">
 					{view.bad ? null : icon('done', 14)}
@@ -243,7 +262,7 @@ export function App(
 	function newHere() {
 		return card([
 			h3('New here?'),
-			...tips(true, view.acts).map((t, n) => (
+			...firstTimeTips(true, view.acts).map((t, n) => (
 				<Box flexDirection="row" gap="sm">
 					<Box width={3} flexShrink={0}>
 						{dim(`${n + 1}.`)}
@@ -257,18 +276,18 @@ export function App(
 
 	// ---- lists
 	const itemRow = (i: Item) => {
-		const yours = m.ask.includes(i) || m.fix.includes(i),
+		const yours = m.toDecide.includes(i) || m.toFix.includes(i),
 			wait =
 				i.state === 'running'
 					? i.progress || 'running'
 					: i.state === 'failed'
-						? `${people(i, d.me)[0] ?? 'an admin'} can fix it`
-						: `waits for ${waitsOn(i, d.me)}`;
+						? `${waitingOnNames(i, d.me)[0] ?? 'an admin'} can fix it`
+						: `waits for ${waitingOnText(i, d.me)}`;
 		return (
 			<Button
 				key={`i-${i.id}`}
 				plain
-				label={`${STATE[i.state]![1]}: ${raw(i.title)}`}
+				label={`${STATE[i.state]!.label}: ${raw(i.title)}`}
 				onPress={() => tools.go(`open:${i.id}`)}
 			>
 				<Box key={`i-${i.id}-box`} flexDirection="column" gap="sm" width="100%">
@@ -281,19 +300,19 @@ export function App(
 								{raw(i.title)}
 							</Text>
 							<Text color="inactive" size="footnote" wrap="end">
-								{raw(`${lineName(d, i)}  ·  ${i.stageTitle || 'Not started'}  ·  ${cut(wait, 70)}`)}
+								{raw(`${lineName(d, i)}  ·  ${i.stageTitle || 'Not started'}  ·  ${shorten(wait, 70)}`)}
 							</Text>
 						</Box>
 						{wide && i.cost ? (
 							<Box width={9} justifyContent="flex-end">
 								<Text color="inactive" tabular>
-									{usd(i.cost)}
+									{formatDollars(i.cost)}
 								</Text>
 							</Box>
 						) : null}
 						<Box width={6} justifyContent="flex-end">
 							<Text color={yours ? 'text' : 'inactive'} tabular>
-								{ago(i.since, now)}
+								{formatAge(i.since, now)}
 							</Text>
 						</Box>
 					</Box>
@@ -325,7 +344,7 @@ export function App(
 		));
 	const tiles = () => (
 		<Box flexDirection="row" flexWrap="wrap" gap="sm">
-			{STATES.map((y) => {
+			{STATE_ORDER.map((y) => {
 				return (
 					<Box
 						flexDirection="column"
@@ -338,10 +357,10 @@ export function App(
 					>
 						<Box flexDirection="row" gap="xs" alignItems="center">
 							{icon(y)}
-							{dim(STATE[y]![1], { size: 'footnote' })}
+							{dim(STATE[y]!.label, { size: 'footnote' })}
 						</Box>
 						<Text size="title" weight="semibold" tabular color="text">
-							{inAll(d, y)}
+							{openCountInState(d, y)}
 						</Text>
 					</Box>
 				);
@@ -371,13 +390,15 @@ export function App(
 				{v.flat.length ? (
 					h1(
 						mine
-							? `${[m.ask.length && count(m.ask.length, 'decision'), m.fix.length && count(m.fix.length, 'failure')].filter(Boolean).join(' and ')} ${mine === 1 ? 'needs' : 'need'} you`
+							? `${[m.toDecide.length && countLabel(m.toDecide.length, 'decision'), m.toFix.length && countLabel(m.toFix.length, 'failure')].filter(Boolean).join(' and ')} ${mine === 1 ? 'needs' : 'need'} you`
 							: 'Your work is moving',
 					)
 				) : (
 					<Box flexDirection="column" gap="xs">
-						{h1(allRead(d) ? 'You’re all clear' : 'Nothing found for you')}
-						{dim(`${allRead(d) ? 'Nothing in the factory needs you.' : UNSURE} Here is how it is doing.`)}
+						{h1(isEverythingRead(d) ? 'You’re all clear' : 'Nothing found for you')}
+						{dim(
+							`${isEverythingRead(d) ? 'Nothing in the factory needs you.' : MAYBE_MORE_FOR_YOU} Here is how it is doing.`,
+						)}
 					</Box>
 				)}
 				{view.tips ? newHere() : null}
@@ -392,13 +413,13 @@ export function App(
 	const allWork = () => {
 		if (d.missing.includes('items')) return noItems();
 		const only = s.only && v.lanes.find((l) => l.line.id === s.only!.line),
-			hit = findLine(d.lines, s.q)[0];
+			hit = findLines(d.lines, s.q)[0];
 		return (
 			<Box flexDirection="column" gap="lg">
 				{only ? (
 					<Box flexDirection="column" gap="xs">
 						{row(btn('left', '← Lines', { kind: 'quiet' }))}
-						{h1(only.at.find((a) => a.id === s.only!.stage)?.title ?? 'Not started')}
+						{h1(only.stages.find((a) => a.id === s.only!.stage)?.title ?? 'Not started')}
 						{dim(only.line.title)}
 					</Box>
 				) : (
@@ -452,8 +473,8 @@ export function App(
 				{ borderColor: 'warning' },
 			);
 		const x = det[s.hold.id],
-			to = plan(s.hold, s, d, x),
-			words = WORDS[s.hold.verb],
+			to = confirmationText(s.hold, s, d, x),
+			words = ACTION_NOTE[s.hold.verb],
 			form = x?.ask?.form ?? [],
 			ask = form[s.picks.length],
 			back = btn('left', 'Back', { kind: 'quiet', id: 'hold-back' });
@@ -476,9 +497,9 @@ export function App(
 		if (s.mode === 'note' && words)
 			return card(
 				[
-					h2(`${LABEL[s.hold.verb]}: ${to.name}`),
-					dim(words.ask),
-					...write(words.must ? 'Your reason' : 'Optional', words.must),
+					h2(`${ACTION_LABEL[s.hold.verb]}: ${to.name}`),
+					dim(words.question),
+					...write(words.isRequired ? 'Your reason' : 'Optional', words.isRequired),
 				],
 				{ borderColor: 'text' },
 			);
@@ -503,10 +524,10 @@ export function App(
 			[
 				h2(to.title),
 				T(to.name, { weight: 'semibold', color: 'text' }),
-				...to.says.map((a) => <Box flexDirection="column">{lines(a)}</Box>),
+				...to.paragraphs.map((a) => <Box flexDirection="column">{lines(a)}</Box>),
 				d.error ? T('Port is not answering now. You can confirm when it does.', { color: 'warning' }) : null,
 				row(
-					d.error ? null : btn('yes', to.yes, { kind: 'pri', id: 'hold-yes' }),
+					d.error ? null : btn('yes', to.yesLabel, { kind: 'pri', id: 'hold-yes' }),
 					btn('no', 'No, go back', { id: 'hold-no' }),
 				),
 			],
@@ -521,8 +542,8 @@ export function App(
 			id = low ? 'low' : 'act',
 			can = offers(d, it, x, view);
 		return row(
-			...can.map((y, n) => btn(KEY[y], LABEL[y], { id: `${id}-${y}`, kind: n ? 'sec' : 'pri' })),
-			out(url, can.length ? 'Open in Port' : portLabel(it, x), can.length ? 'sec' : 'pri'),
+			...can.map((y, n) => btn(ACTION_KEY[y], ACTION_LABEL[y], { id: `${id}-${y}`, kind: n ? 'sec' : 'pri' })),
+			out(url, can.length ? 'Open in Port' : portButtonLabel(it, x), can.length ? 'sec' : 'pri'),
 			btn('c', 'Ask Claude', { hot: low ? undefined : 'c', id: `${id}-c` }),
 			...(low
 				? []
@@ -536,7 +557,7 @@ export function App(
 	const itemPage = (it: Item) => {
 		const x = det[it.id],
 			line = d.lines.find((l) => l.id === it.line),
-			sit = situation(q, it, x),
+			sit = itemSituation(q, it, x),
 			n = line?.stages.findIndex((y) => y.id === it.stage) ?? -1;
 		const told = it.state === 'ask' && x ? [...x.runs].reverse().find((r) => r.why) : undefined,
 			part = (t: string, ...kids: any[]) => (
@@ -548,33 +569,33 @@ export function App(
 		const status = (
 			<Box flexDirection="row" gap="sm" alignItems="center">
 				<Svg
-					source={pill(it.state, STATE[it.state]![1])}
-					alt={STATE[it.state]![1]}
-					width={pillW(STATE[it.state]![1])}
+					source={pill(it.state, STATE[it.state]!.label)}
+					alt={STATE[it.state]!.label}
+					width={pillW(STATE[it.state]!.label)}
 					height={22}
 				/>
 				{dim(
-					`for ${ago(it.since, now)}${it.by ? `, requested by ${it.by.toLowerCase() === d.me.toLowerCase() ? 'you' : who(it.by)}` : ''}`,
+					`for ${formatAge(it.since, now)}${it.by ? `, requested by ${it.by.toLowerCase() === d.me.toLowerCase() ? 'you' : nameFromEmail(it.by)}` : ''}`,
 				)}
 			</Box>
 		);
 		const says = sit.lines.map((r) =>
 			r.length > 1 ? (
 				<Box flexDirection="row" gap="sm">
-					<Box width={11}>{T(r[0]!.t.trim(), { weight: 'medium', color: 'text' })}</Box>
+					<Box width={11}>{T(r[0]!.text.trim(), { weight: 'medium', color: 'text' })}</Box>
 					<Box flexShrink={1}>
 						{T(
 							r
 								.slice(1)
-								.map((y) => y.t)
+								.map((y) => y.text)
 								.join(''),
 							{ color: 'text' },
 						)}
 					</Box>
 				</Box>
 			) : (
-				T(r.map((y) => y.t).join(''), {
-					color: r[0]!.c && /^#/.test(r[0]!.c) && r[0]!.c === DARK.text ? 'text' : 'inactive',
+				T(r.map((y) => y.text).join(''), {
+					color: r[0]!.colour && /^#/.test(r[0]!.colour) && r[0]!.colour === DARK.text ? 'text' : 'inactive',
 				})
 			),
 		);
@@ -585,7 +606,7 @@ export function App(
 						<Box
 							height={0.25}
 							width="100%"
-							backgroundColor={k === n ? fill(it.state) : x?.passed.includes(y.id) ? DARK.ok : 'promptBorder'}
+							backgroundColor={k === n ? fill(it.state) : x?.passed.includes(y.id) ? DARK.success : 'promptBorder'}
 						/>
 						{wide && line.stages.length <= 7 ? (
 							<Text
@@ -601,8 +622,8 @@ export function App(
 				))}
 			</Box>
 		) : null;
-		const decide = card([h2(sit.say), ...says, act(it, x)], {
-			borderColor: portLabel(it, x) !== 'Open in Port' ? 'text' : 'promptBorder',
+		const decide = card([h2(sit.headline), ...says, act(it, x)], {
+			borderColor: portButtonLabel(it, x) !== 'Open in Port' ? 'text' : 'promptBorder',
 		});
 		const stageList = line?.stages.map((y, k) => {
 			const [tries, cost] = x?.work[y.id] ?? [0, 0],
@@ -616,9 +637,9 @@ export function App(
 							{raw(y.title)}
 						</Text>
 					</Box>
-					{tries > 1 ? dim(count(tries, 'try', 'tries'), { size: 'footnote' }) : null}
+					{tries > 1 ? dim(countLabel(tries, 'try', 'tries'), { size: 'footnote' }) : null}
 					<Text color="inactive" tabular>
-						{cost ? usd(cost) : ''}
+						{cost ? formatDollars(cost) : ''}
 					</Text>
 				</Box>
 			);
@@ -629,14 +650,14 @@ export function App(
 			.filter(([id]) => !line?.stages.some((y) => y.id === id))
 			.reduce((t, [, y]) => [t[0]! + y[0], t[1]! + y[1]], [0, 0]);
 		const about: [string, string, string?][] = [];
-		for (const r of facts(q, it, x, 400))
+		for (const r of itemFacts(q, it, x, 400))
 			about.push([
-				r[0]!.t.trim(),
+				r[0]!.text.trim(),
 				r
 					.slice(1)
-					.map((y) => y.t)
+					.map((y) => y.text)
 					.join(''),
-				r[1]?.k,
+				r[1]?.key,
 			]);
 		const side = (
 			<Box flexDirection="column" gap="lg" {...(wide ? { width: '30%', flexShrink: 0 } : {})}>
@@ -645,10 +666,12 @@ export function App(
 							h3('Stages'),
 							...near,
 							stageList.length > near.length
-								? dim(`and ${count(stageList.length - near.length, 'other stage')}`, { size: 'footnote' })
+								? dim(`and ${countLabel(stageList.length - near.length, 'other stage')}`, { size: 'footnote' })
 								: null,
 							gone[0]
-								? dim(`Earlier stages: ${count(gone[0], 'try', 'tries')}, ${usd(gone[1]!)}`, { size: 'footnote' })
+								? dim(`Earlier stages: ${countLabel(gone[0], 'try', 'tries')}, ${formatDollars(gone[1]!)}`, {
+										size: 'footnote',
+									})
 								: null,
 						])
 					: null}
@@ -679,7 +702,7 @@ export function App(
 			? part(
 					'Work so far',
 					dim(
-						`${count(x.ran, 'stage run')}${x.agentSecs ? `, ${dur(x.agentSecs)} of agent work` : ''}, ${usd(total(it, x))}`,
+						`${countLabel(x.ran, 'stage run')}${x.agentSecs ? `, ${formatDuration(x.agentSecs)} of agent work` : ''}, ${formatDollars(itemCost(it, x))}`,
 					),
 					...x.runs.slice(-8).map((r, k, all) => {
 						const ok = r.outcome === 'success',
@@ -703,13 +726,15 @@ export function App(
 										{T(title + (r.n > 1 ? `, try ${r.n}` : ''), { color: 'text' })}
 									</Box>
 									{dim(r.outcome ? r.outcome.replace(/_/g, ' ') : it.state === 'ask' ? 'waiting for an answer' : 'open now')}
-									{agent(r) && r.secs ? dim(dur(r.secs)) : null}
+									{isAgentRun(r) && r.secs ? dim(formatDuration(r.secs)) : null}
 									<Text color="inactive" tabular>
-										{r.cost ? usd(r.cost) : ''}
+										{r.cost ? formatDollars(r.cost) : ''}
 									</Text>
 								</Box>
 								{r.note && !(it.state === 'failed' && k === all.length - 1) ? (
-									<Box paddingLeft="lg">{dim(cut(r.note.replace(/\s+/g, ' '), 240), { size: 'footnote', maxLines: 2 })}</Box>
+									<Box paddingLeft="lg">
+										{dim(shorten(r.note.replace(/\s+/g, ' '), 240), { size: 'footnote', maxLines: 2 })}
+									</Box>
 								) : null}
 							</Box>
 						);
@@ -726,7 +751,7 @@ export function App(
 					? part(
 							'What was asked for last time',
 							<Box flexDirection="row" gap="sm">
-								<Box width={0.3} backgroundColor={DARK.warn} />
+								<Box width={0.3} backgroundColor={DARK.warning} />
 								<Box flexShrink={1}>{T(told.why, { color: 'text' })}</Box>
 							</Box>,
 						)
@@ -737,7 +762,7 @@ export function App(
 					: null}
 				{it.state === 'ask' && x.ask?.review ? part('To review', md(x.ask.review)) : null}
 				{it.state === 'ask' && x.ask?.review && x.canAnswer !== false && x.ask.review.split('\n').length >= 25
-					? card([h3(sit.say), act(it, x, true)])
+					? card([h3(sit.headline), act(it, x, true)])
 					: null}
 				{it.state !== 'ask' ? runs : null}
 				{x.texts.map((t) => part(t.name, md(t.text)))}
@@ -776,12 +801,12 @@ export function App(
 		const y = l.line,
 			off = y.status === 'paused',
 			full = y.max > 0 && y.held >= y.max && y.queued > 0,
-			wait = oldest(l),
-			few = wide && l.at.length <= 7,
-			shown = few ? l.at : l.at.filter((a) => a.items.length),
-			bare = l.at.length - shown.length;
-		const cell = (a: Lane['at'][number]) => {
-			const by = STATES.map((z) => [z, a.items.filter((i) => i.state === z)] as const).filter((z) => z[1].length),
+			wait = waitingSince(l),
+			few = wide && l.stages.length <= 7,
+			shown = few ? l.stages : l.stages.filter((a) => a.items.length),
+			bare = l.stages.length - shown.length;
+		const cell = (a: Lane['stages'][number]) => {
+			const by = STATE_ORDER.map((z) => [z, a.items.filter((i) => i.state === z)] as const).filter((z) => z[1].length),
 				body = (
 					<Box key={`s-${y.id}-${a.id}-box`} flexDirection="column" gap="xs" width="100%">
 						<Box height={0.2} width="100%" backgroundColor={by.length ? fill(by[0]![0]) : 'promptBorder'} />
@@ -797,7 +822,7 @@ export function App(
 							{by.map(([z, i]) => (
 								<Svg
 									source={pill(z, String(i.length))}
-									alt={`${i.length} ${STATE[z]![1].toLowerCase()}`}
+									alt={`${i.length} ${STATE[z]!.label.toLowerCase()}`}
 									width={pillW(String(i.length))}
 									height={22}
 								/>
@@ -811,7 +836,7 @@ export function App(
 						<Button
 							key={`s-${y.id}-${a.id}`}
 							plain
-							label={`${raw(y.title)}, ${raw(a.title)}: ${by.map(([z, i]) => `${i.length} ${STATE[z]![1].toLowerCase()}`).join(', ')}`}
+							label={`${raw(y.title)}, ${raw(a.title)}: ${by.map(([z, i]) => `${i.length} ${STATE[z]!.label.toLowerCase()}`).join(', ')}`}
 							onPress={() => tools.go(`in:${y.id}:${a.id}`)}
 						>
 							{body}
@@ -823,10 +848,10 @@ export function App(
 			);
 		};
 		const numbers = [
-			wait ? `Longest wait ${ago(wait, now)}` : '',
-			y.done ? `${usd(avg(y))} average per finished item` : '',
-			y.cap ? `${usd(y.cap)} monthly limit` : '',
-			awayOf(y) ? `${count(awayOf(y), 'more item')} only in Port` : '',
+			wait ? `Longest wait ${formatAge(wait, now)}` : '',
+			y.done ? `${formatDollars(averageCost(y))} average per finished item` : '',
+			y.cap ? `${formatDollars(y.cap)} monthly limit` : '',
+			notShownCount(y) ? `${countLabel(notShownCount(y), 'more item')} only in Port` : '',
 		]
 			.filter(Boolean)
 			.join('  ·  ');
@@ -836,11 +861,11 @@ export function App(
 					{h2(y.title)}
 				</Box>
 				<Box flexDirection="row" gap="sm" alignItems="center">
-					{T(d.missing.includes('items') ? `${y.max} slots` : `${heldOf(d, y)} slots in use`, {
+					{T(d.missing.includes('items') ? `${y.max} slots` : `${slotsHeld(d, y)} slots in use`, {
 						color: full ? 'warning' : 'inactive',
 						weight: full ? 'semibold' : 'regular',
 					})}
-					{lineOffers(d, y, view).map((z) => btn(`hold:${y.id}`, LABEL[z], { id: `hold-${y.id}` }))}
+					{lineOffers(d, y, view).map((z) => btn(`hold:${y.id}`, ACTION_LABEL[z], { id: `hold-${y.id}` }))}
 					<Link href={webLink(d.region, d.orgId, 'line', y.id)}>
 						<Text color="text" weight="medium" underline>
 							Open in Port ↗
@@ -868,29 +893,30 @@ export function App(
 						{ color: 'warning', size: 'footnote' },
 					)
 				: null,
-			full ? T(`${y.queued} queued. ${whyQueued(y, d.more.items).why}`, { color: 'warning', size: 'footnote' }) : null,
+			full ? T(`${y.queued} queued. ${whyQueued(y, d.more.items).reason}`, { color: 'warning', size: 'footnote' }) : null,
 		]);
 	};
 	const lines = () => {
-		const live = v.lanes.filter((l) => isLive(l, d)),
+		const live = v.lanes.filter((l) => isLiveLane(l, d)),
 			idle = v.lanes.filter((l) => !live.includes(l));
 		let size = 0;
-		const near = live.filter((l) => (size += l.at.length + 6) < 250); // as many as one drawing takes
+		const near = live.filter((l) => (size += l.stages.length + 6) < 250); // as many as one drawing takes
 		return (
 			<Box flexDirection="column" gap="md">
 				<Box flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap="sm">
 					<Box flexDirection="row" flexWrap="wrap" gap="md">
-						{STATES.map((y) => (
+						{STATE_ORDER.map((y) => (
 							<Box flexDirection="row" gap="xs" alignItems="center">
 								{icon(y, 12)}
 								{dim(
-									{ waiting: 'Waiting for a review, check or merge', queued: 'Queued for a free slot' }[y] ?? STATE[y]![1],
+									{ waiting: 'Waiting for a review, check or merge', queued: 'Queued for a free slot' }[y] ??
+										STATE[y]!.label,
 									{ size: 'footnote' },
 								)}
 							</Box>
 						))}
 					</Box>
-					{btn('s', `Sort: ${SORTS[s.sort % SORTS.length]!.name}`, { hot: 's' })}
+					{btn('s', `Sort: ${LANE_SORTS[s.sort % LANE_SORTS.length]!.name}`, { hot: 's' })}
 				</Box>
 				{!d.lines.length
 					? card([
@@ -905,11 +931,13 @@ export function App(
 				{near.map(lineCard)}
 				{live.length > near.length
 					? dim(
-							`${count(live.length - near.length, 'more line')} with work. Change the sort, or search for one in All work.`,
+							`${countLabel(live.length - near.length, 'more line')} with work. Change the sort, or search for one in All work.`,
 						)
 					: null}
 				{idle.length
-					? dim(`${count(idle.length, 'line')} with no open work: ${cut(idle.map((l) => l.line.title).join(', '), 1500)}`)
+					? dim(
+							`${countLabel(idle.length, 'line')} with no open work: ${shorten(idle.map((l) => l.line.title).join(', '), 1500)}`,
+						)
 					: null}
 			</Box>
 		);
@@ -928,7 +956,7 @@ export function App(
 		<Box flexDirection="column" gap="lg" paddingX={wide ? 'xl' : 'md'} paddingY="md">
 			{head}
 			{body}
-			{wide ? null : dim(`${cut(d.org, 28)}, ${who(d.me)}`, { size: 'footnote' })}
+			{wide ? null : dim(`${shorten(d.org, 28)}, ${nameFromEmail(d.me)}`, { size: 'footnote' })}
 		</Box>
 	);
 }

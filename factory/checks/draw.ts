@@ -11,7 +11,8 @@ const { default: Screen } = await import('../hooks/screen'),
 	{ App } = await import('../hooks/app'),
 	{ Setup } = await import('../hooks/setup');
 const { START, click, step } = await import('../hooks/step'),
-	{ fillRoles, loadAll, readItem, squeeze } = await import('../hooks/load');
+	{ fillRoles, loadAll } = await import('../hooks/read-port'),
+	{ readItem, squeeze } = await import('../hooks/read-item');
 Date.now = () => NOW + 1000;
 export type Full = { data: Data; details: Record<string, Detail> };
 const VIEW = { light: false, full: false, shown: true, tips: false, note: '', acts: false, jobs: [] };
