@@ -95,8 +95,8 @@ async function loadFactory($: EngineInterface, scope: Scope, now: number, isLate
 		return;
 	}
 
-	// The person can sign out at every await below. So each time something of theirs is written, isLatest() is asked just
-	// before it.
+	// The person can sign out at every await below. So isLatest() is asked again before their numbers go above the prompt.
+	// copyActionsToView() and loadItem() look by themselves whose data is there now.
 	const { data } = loaded;
 	await updateData($, () => data);
 	await copyActionsToView($);

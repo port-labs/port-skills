@@ -53,6 +53,7 @@ export async function dispatch($: EngineInterface, order: Order, confirmation: C
 	const now = await $.clock.now();
 	if ((await savedChoice($, 'actions')) === false && memory.actionsOn) {
 		memory.actionsOn = false;
+		memory.actionsChosen++;
 		await copyActionsToView($);
 		return showProblem($, 'Actions were turned off in another window. Nothing was sent.');
 	}

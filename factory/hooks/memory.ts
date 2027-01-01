@@ -28,7 +28,7 @@ export const memory = {
 	commandName: 'factory',
 	// The person's own choice, with /factory quiet.
 	remindersOn: true,
-	// Counts how often they chose, in this session.
+	// Counts how often that changed since this code started.
 	remindersChosen: 0,
 	// Nothing to look for in this Port, or the person is signed out or has not chosen a region, so checks pause.
 	nothingToCheck: false,
@@ -36,7 +36,7 @@ export const memory = {
 	// ---- changing something in Port
 	// The person's own choice, with /factory actions on.
 	actionsOn: false,
-	// Counts how often they chose, in this session.
+	// Counts how often that changed since this code started.
 	actionsChosen: 0,
 	// Counts the changes of person or connection.
 	personNumber: 0,
