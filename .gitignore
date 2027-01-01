@@ -1,2 +1,5 @@
 node_modules/
 dist/
+
+# written by Claude Code while the plugin is being developed
+.claude-plugin/types/

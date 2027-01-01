@@ -1,0 +1,42 @@
+name: Check factory panel
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['factory/**', '.claude-plugin/**', '.mcp.json', '.github/workflows/factory-panel.yml']
+  push:
+    branches: [main]
+    paths: ['factory/**', '.claude-plugin/**', '.mcp.json', '.github/workflows/factory-panel.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '20'
+      - name: Layout
+        run: npx -y prettier@3.10.3 --check 'factory/**/*.{ts,tsx}'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.2
+      - name: Reading Port and the keys
+        run: factory/checks/run.sh logic
+      - name: What is drawn
+        run: factory/checks/run.sh draw
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.358
+      - name: The whole panel, in Claude Code
+        run: factory/checks/run.sh engine
+      - name: The same with every action switched on
+        run: factory/checks/run.sh decides
+      - name: The same in the oldest Claude Code that has mods
+        run: npx -y --package=@anthropic-ai/claude-code@2.1.340 -- factory/checks/run.sh engine
+      - name: The plugin's manifest
+        run: factory/checks/run.sh valid

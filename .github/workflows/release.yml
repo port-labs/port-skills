@@ -8,6 +8,7 @@ on:
       - 'skills/**'
       - '.claude/skills/**'
       - '.claude-plugin/**'
+      - 'factory/**'
       - '.mcp.json'
 
 permissions:

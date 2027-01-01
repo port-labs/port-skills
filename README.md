@@ -89,6 +89,11 @@ bundling every skill above plus the [Port MCP server](https://docs.port.io/agent
 /plugin install port-skills
 ```
 
+**Factory panel (beta).** In Claude Code 2.1.340 or later, type `/factory` to see your
+[factory lines](https://docs.port.io/factory-lines/overview/) and what waits on you, beside your chat.
+It only reads from Port until you turn actions on.
+It needs a Port organization with factory lines (closed beta). See [`factory/README.md`](factory/README.md).
+
 ### Cursor plugin
 
 The repo also ships as a [Cursor plugin](https://cursor.com/docs/context/plugins),
