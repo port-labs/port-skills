@@ -28,12 +28,16 @@ export const memory = {
 	commandName: 'factory',
 	// The person's own choice, with /factory quiet.
 	remindersOn: true,
+	// Counts how often they chose, in this session.
+	remindersChosen: 0,
 	// Nothing to look for in this Port, or the person is signed out or has not chosen a region, so checks pause.
 	nothingToCheck: false,
 
 	// ---- changing something in Port
 	// The person's own choice, with /factory actions on.
 	actionsOn: false,
+	// Counts how often they chose, in this session.
+	actionsChosen: 0,
 	// Counts the changes of person or connection.
 	personNumber: 0,
 	// Everything sent since this code started, with whose it is, so /clear cannot lose it and another person never sees it.

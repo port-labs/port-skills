@@ -63,6 +63,20 @@ test('actions are off until the person turns them on, remembered, and off again'
 	expectOnlyReads(world);
 });
 
+test('turned off while the session still starts: they stay off', async ($, on) => {
+	const world = createWorld(on, { savedChoices: { actions: true } });
+	let reply: string | undefined;
+	world.afterChoiceRead = async (key) => {
+		if (key !== 'actions' || reply !== undefined) return;
+		reply = '';
+		reply = await runFactory($, world, 'actions off');
+	};
+	await startSession($, 'desktop');
+	expect(reply).toContain('Actions are off');
+	world.afterChoiceRead = null;
+	expect(await runFactory($, world, 'actions')).toContain('Actions are off');
+});
+
 test('a setting that can not be saved says so', async ($, on) => {
 	const world = createWorld(on, { diskIsFull: true });
 	const panel = await openPanel($, world);

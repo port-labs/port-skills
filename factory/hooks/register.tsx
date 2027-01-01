@@ -27,8 +27,7 @@ const DECIDING = /^mcp__.+__((decide|cancel|delete)_work_item|submit_input_node_
 export const register: Register = (on) => {
 	on('session.start', async ($, event, next) => {
 		await registerCommand($);
-		memory.remindersOn = !(await savedChoice($, 'quiet'));
-		memory.actionsOn = (await savedChoice($, 'actions')) === true;
+		await useSavedChoices($);
 		await restoreSentActions($);
 		await copyActionsToView($);
 		startReminders($);
@@ -110,10 +109,20 @@ async function runCommand($: EngineInterface, event: { args?: string; origin?: {
 	return openFactory($, words);
 }
 
+// The command works before these are read. What the person types meanwhile is newer than what was saved, so it stays.
+async function useSavedChoices($: EngineInterface) {
+	const { remindersChosen, actionsChosen } = memory;
+	const isQuiet = await savedChoice($, 'quiet');
+	if (remindersChosen === memory.remindersChosen) memory.remindersOn = !isQuiet;
+	const actions = await savedChoice($, 'actions');
+	if (actionsChosen === memory.actionsChosen) memory.actionsOn = actions === true;
+}
+
 const NOT_SAVED = ' This could not be saved, so it is for this session only.';
 
 async function setReminders($: EngineInterface, turnOn: boolean) {
 	memory.remindersOn = turnOn;
+	memory.remindersChosen++;
 	memory.nothingToCheck = false;
 	const isSaved = await saveChoice($, 'quiet', !memory.remindersOn);
 	await clearReminder($);
@@ -135,6 +144,7 @@ async function setActions($: EngineInterface, words: string[], isFromPlugin: boo
 	if (isFromPlugin) return { text: 'Only you can turn actions on or off, not another plugin.' };
 
 	memory.actionsOn = turnOn;
+	memory.actionsChosen++;
 	const isSaved = await saveChoice($, 'actions', turnOn);
 	await copyActionsToView($);
 	const whatYouCanDo = DECIDES

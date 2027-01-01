@@ -101,6 +101,20 @@ test('quiet is remembered in the next session', async ($, on) => {
 	expect(world.portCalls).toEqual([]);
 });
 
+test('quiet while the session still starts: it stays quiet', async ($, on) => {
+	const world = createWorld(on);
+	let isQuiet = false;
+	world.afterChoiceRead = async (key) => {
+		if (key !== 'quiet' || isQuiet) return;
+		isQuiet = true;
+		await runCommand($, 'factory', 'quiet');
+	};
+	await startSession($, 'terminal');
+	expect(isQuiet).toBe(true);
+	await world.clock.advance(PAST_TWO_CHECKS);
+	expect(await lineAbovePrompt($)).toBe(NOTHING_FROM_THE_PANEL);
+});
+
 test('quiet after the panel was used: closing it does not bring the line back', async ($, on) => {
 	const world = createWorld(on);
 	const panel = await openPanel($, world);
