@@ -9,7 +9,7 @@ import { webLink } from './port-text';
 import type { Row } from './rows';
 import { countLabel, formatAge, formatDollars, formatDuration, linkName, nameFromEmail, shorten } from './text';
 import { DARK, STATE } from './theme';
-import { isAgentRun, lineName } from './work';
+import { isAgentRun, lineName, runStageTitle } from './work';
 
 // The item on screen, with what every part of the page needs to know about it.
 type OpenItem = {
@@ -256,7 +256,7 @@ function runsSection(parts: Parts, open: OpenItem, detail: Detail): Drawing {
 
 function runEntry(parts: Parts, { item, line }: OpenItem, run: Run, note: string): Drawing {
 	const { Box, Text, mutedText, plainText, stateIcon, styledText } = parts;
-	const stageTitle = line?.stages.find((stage) => stage.id === run.stage)?.title ?? run.stage.replace(/_/g, ' ');
+	const stageTitle = runStageTitle(line, run);
 	const tryNumber = run.n > 1 ? `, try ${run.n}` : '';
 	return (
 		<Box flexDirection="column">

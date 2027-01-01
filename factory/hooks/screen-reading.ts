@@ -8,7 +8,7 @@ import type { Row, Span } from './rows';
 import { countLabel, formatDollars, formatDuration, padToWidth, shorten } from './text';
 import { STATE } from './theme';
 import type { Palette } from './theme';
-import { isAgentRun } from './work';
+import { isAgentRun, runStageTitle } from './work';
 
 // ---- the text about an item
 // The rows of one subject, with its title.
@@ -119,7 +119,7 @@ function runsRows(context: DrawContext, item: Item, detail: Detail, width: numbe
 
 function runRow({ data, palette }: DrawContext, item: Item, run: Run, width: number): Row {
 	const line = data.lines.find((candidate) => candidate.id === item.line);
-	const stageTitle = line?.stages.find((stage) => stage.id === run.stage)?.title ?? run.stage.replace(/_/g, ' ');
+	const stageTitle = runStageTitle(line, run);
 	const title = stageTitle + (run.n > 1 ? `, try ${run.n}` : '');
 	return [
 		runMark(item, run, palette),

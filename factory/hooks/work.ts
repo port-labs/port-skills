@@ -1,5 +1,5 @@
 // The work in the factory, sorted for a person: in groups, on lines, by who has to do something, and in numbers.
-import type { Data, Item, Line, Stage } from '../types';
+import type { Data, Item, Line, Run, Stage } from '../types';
 import { STATE, STATE_ORDER } from './theme';
 import { nameFromEmail, teamName } from './text';
 
@@ -25,6 +25,12 @@ export function waitingOnText(item: Item, me: string): string {
 
 // who: what did this run, as Port calls it. Everything but "none" and "human" is an agent.
 export const isAgentRun = (run: { who: string } | undefined) => !!run?.who && !/^(none|human)$/.test(run.who);
+
+// The stage that a run was for. Its line can have lost that stage since, and Port may not name one.
+export function runStageTitle(line: Line | undefined, run: Run): string {
+	if (!run.stage) return 'Unknown stage';
+	return line?.stages.find((stage) => stage.id === run.stage)?.title ?? run.stage.replace(/_/g, ' ');
+}
 
 // ---- what an order is tied to
 // The list (port-lists.ts), the details (read-item.ts) and the last read before an action (send.ts) come from different

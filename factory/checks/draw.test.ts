@@ -2,9 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { app, El, full, setup, terminal } from './draw';
 import type { Full } from './draw';
+import { org } from './port';
 import type { Scenario } from './port';
 import type { Data, Gate } from '../types';
 import { portButtonLabel } from '../hooks/actions';
+import { readItem } from '../hooks/read-item';
 import { whyQueued } from '../hooks/work';
 
 const SCENARIOS = [
@@ -407,4 +409,20 @@ test('a link to copy by hand is shown whole', () => {
 	const url = 'https://app.port.io/org_1/_factory_work_itemEntity?identifier=' + 'ACME-'.repeat(20);
 	const { text } = terminal(76, 44, typical, {}, { note: `Copy this yourself: ${url}` }).draw();
 	expect(text.replace(/\s+/g, '')).toContain(url);
+});
+
+test('an item with a try that names no stage can still be read', async () => {
+	const { call } = org('typical');
+	const withoutStages = async (tool: string, args: any): Promise<any> => {
+		const answer: any = structuredClone(await call(tool, args));
+		for (const run of answer.stageRuns ?? []) delete run.stage;
+		return answer;
+	};
+	// ACME-104 failed, and had more than one try.
+	const item = typical.data.items.find(({ id }) => id === 'ACME-104')!;
+	const detail = await readItem(withoutStages as typeof call, typical.data, item);
+	expect(detail.runs.length).toBeGreaterThan(0);
+	const factory: Full = { ...typical, details: { ...typical.details, [item.id]: detail } };
+	expect(terminal(170, 1500, factory, { tab: 1, sel: item.id, read: true }).draw().text).toContain('Unknown stage');
+	expect(app(160, factory).click(`i-${item.id}`).text).toContain('Unknown stage');
 });

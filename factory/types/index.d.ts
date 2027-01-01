@@ -82,7 +82,7 @@ export type Ask = {
 	yes: string;
 	no: string;
 };
-// why: a person's own words when they rejected it. note: the start of the reason of a try that did not pass.
+// stage: empty when Port names none. why: a person's own words when they rejected it. note: the start of the reason of a try that did not pass.
 export type Run = {
 	stage: string;
 	n: number;

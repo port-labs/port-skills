@@ -20,7 +20,7 @@ type Checkpoint = {
 type Artifact = { key: string; value: any; exposure?: string };
 type StageRun = {
 	identifier: string;
-	stage: string;
+	stage?: string;
 	try?: number;
 	executor?: string;
 	workedBy?: string;
@@ -95,7 +95,7 @@ export async function readItem(call: Call, data: Data, item: Item): Promise<Deta
 		runs: runs.slice(-12).map((run) => toRun(run, run === rejectedRun)),
 		ran: runs.length,
 		agentSecs: sumOver(agentRuns, (run) => run.workSeconds),
-		passed: [...new Set(runs.filter((run) => run.outcome === 'success').map((run) => String(run.stage)))],
+		passed: [...new Set(runs.filter((run) => run.outcome === 'success').map((run) => run.stage ?? ''))],
 		tryMax: answer.stage?.maxTries ?? 0,
 		spent: !!answer.spendLimit && (answer.spendLimit.remainingUsd ?? 1) <= 0,
 		canAnswer: pending ? canAnswer(data, pending) : null,
@@ -125,8 +125,9 @@ const sumOver = (runs: StageRun[], amountOf: (run: StageRun) => number | undefin
 function workPerStage(runs: StageRun[]): Detail['work'] {
 	const work: Detail['work'] = {};
 	for (const run of runs) {
-		const [tries, cost, seconds] = work[run.stage] ?? [0, 0, 0];
-		work[run.stage] = [tries + 1, cost + (run.costUsd ?? 0), seconds + (run.workSeconds ?? 0)];
+		const stage = run.stage ?? '';
+		const [tries, cost, seconds] = work[stage] ?? [0, 0, 0];
+		work[stage] = [tries + 1, cost + (run.costUsd ?? 0), seconds + (run.workSeconds ?? 0)];
 	}
 	return work;
 }
@@ -145,7 +146,7 @@ const lastRejectedRun = (runs: StageRun[], stage: string) =>
 function toRun(run: StageRun, isLastRejected: boolean): Run {
 	const didNotPass = !!run.outcome && run.outcome !== 'success';
 	return {
-		stage: run.stage,
+		stage: run.stage ?? '',
 		n: run.try ?? 1,
 		outcome: tidy(run.outcome, 40),
 		why: isLastRejected ? rejectionWords(run.outcomeReason) : '',
