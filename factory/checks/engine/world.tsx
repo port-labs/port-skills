@@ -63,6 +63,8 @@ export type World = {
 	organization: Organization;
 	// While this is set, an answer from Port waits for it. See holdAnswers().
 	answersWaitFor: Promise<void> | null;
+	// Runs each time the panel has read a saved choice, before it gets the answer. So a test can do something in between.
+	afterChoiceRead: ((key: string) => Promise<void>) | null;
 	// When this is set, Port gives it as the answer to every call.
 	fixedAnswer: { isError: boolean; content: { type: 'text'; text: string }[] } | null;
 	// Claude Code saves a large answer in a file, and gives the panel only its path.
@@ -91,6 +93,7 @@ export function createWorld(on: On, options: WorldOptions = {}): World {
 		connections: { eu: connectedAs('port'), us: SIGNED_OUT, ...options.connections },
 		organization: org(options.organization ?? 'typical'),
 		answersWaitFor: null,
+		afterChoiceRead: null,
 		fixedAnswer: null,
 		listsAreLarge: false,
 		files: {},
@@ -106,8 +109,7 @@ export function createWorld(on: On, options: WorldOptions = {}): World {
 		commandName: '',
 	};
 	const fakeOn = on as unknown as FakeOn;
-	if (options.diskIsFull) fakeFullDisk(fakeOn, options);
-	else mock.store(on, options.savedChoices ?? {});
+	fakeDisk(fakeOn, world, options);
 	fakeSession(fakeOn, world, options);
 	fakeCommands(fakeOn, world, options);
 	fakeDrawing(fakeOn, world);
@@ -126,13 +128,21 @@ export function createWorld(on: On, options: WorldOptions = {}): World {
 type Answer = ($: any, event: any) => unknown;
 type FakeOn = (event: string, ...answer: [Answer] | [matcher: object, Answer]) => unknown;
 
-function fakeFullDisk(on: FakeOn, { savedChoices = {} }: WorldOptions) {
-	const fail = () => {
-		throw new Error('disk full');
+function fakeDisk(on: FakeOn, world: World, { savedChoices = {}, diskIsFull }: WorldOptions) {
+	// A full disk still gives what a test changes in savedChoices.
+	const saved = diskIsFull ? savedChoices : { ...savedChoices };
+	const change = (makeChange: () => void) => {
+		if (diskIsFull) throw new Error('disk full');
+		makeChange();
+		return { value: undefined };
 	};
-	on('store.get', (_, event) => ({ value: savedChoices[event.key] }));
-	on('store.set', fail);
-	on('store.delete', fail);
+	on('store.get', async (_, event) => {
+		const value = saved[event.key];
+		await world.afterChoiceRead?.(event.key);
+		return { value };
+	});
+	on('store.set', (_, event) => change(() => (saved[event.key] = event.value)));
+	on('store.delete', (_, event) => change(() => delete saved[event.key]));
 }
 
 function fakeSession(on: FakeOn, world: World, options: WorldOptions) {

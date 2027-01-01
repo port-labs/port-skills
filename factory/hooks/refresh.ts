@@ -95,12 +95,16 @@ async function loadFactory($: EngineInterface, scope: Scope, now: number, isLate
 		return;
 	}
 
+	// The person can sign out at every await below. So each time something of theirs is written, isLatest() is asked just
+	// before it.
 	const { data } = loaded;
 	await updateData($, () => data);
 	await copyActionsToView($);
+	if (!isLatest()) return;
 	await updateGate($, () => LOADING);
 	memory.nothingToCheck = false;
 	if (!(await savedChoice($, 'region'))) await saveChoice($, 'region', scope.region);
+	if (!isLatest()) return;
 	await updateReminder($, data);
 	if (!(await savedChoice($, 'tips'))) await updateView($, (view) => ({ ...view, tips: true }));
 	const selectedItem = place(await readNav($), data).it;
@@ -110,6 +114,7 @@ async function loadFactory($: EngineInterface, scope: Scope, now: number, isLate
 	const dataWithRoles = await fillRoles(call, data, memory.rolesByItem);
 	if (!dataWithRoles || !isLatest()) return;
 	await updateData($, () => dataWithRoles);
+	if (!isLatest()) return;
 	await updateReminder($, dataWithRoles);
 }
 

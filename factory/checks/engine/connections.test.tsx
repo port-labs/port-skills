@@ -63,6 +63,23 @@ test('signed out during a check: its late answer is dropped', async ($, on) => {
 	expect(await lineAbovePrompt($)).toBe(NOTHING_FROM_THE_PANEL);
 });
 
+test('signed out while the panel saves what it loaded: the numbers do not come back above the prompt', async ($, on) => {
+	const world = createWorld(on);
+	let isSignedOut = false;
+	// The region is read between showing the lists and counting what waits.
+	world.afterChoiceRead = async (key) => {
+		if (key !== 'region' || isSignedOut || !world.portCalls.length) return;
+		isSignedOut = true;
+		await closePanel($);
+		world.connections.eu = SIGNED_OUT;
+		await changeServers($, serversWithPort('needs-auth'));
+	};
+	const panel = await openPanel($, world);
+	expect(isSignedOut).toBe(true);
+	await panel.unmount();
+	expect(await lineAbovePrompt($)).toBe(NOTHING_FROM_THE_PANEL);
+});
+
 test('signed out with the panel open: the factory goes at once, also from an item', async ($, on) => {
 	const world = createWorld(on);
 	const panel = await openPanel($, world);
